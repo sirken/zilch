@@ -6,7 +6,7 @@
 #   wx    wxPython build      -> dist/Zilch-wx-<ver>-x86_64.AppImage
 #   all   both (default)
 #
-# appimagetool is downloaded into ./tools/ on first use.
+# appimagetool and the AppImage runtime are downloaded into ./tools/ on first use.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -15,6 +15,7 @@ version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
 arch="x86_64"
 tools_dir="tools"
 appimagetool="$tools_dir/appimagetool-$arch.AppImage"
+runtime="$tools_dir/runtime-$arch"
 
 ensure_appimagetool() {
     if [[ ! -x "$appimagetool" ]]; then
@@ -23,6 +24,17 @@ ensure_appimagetool() {
         curl -fL -o "$appimagetool" \
             "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$arch.AppImage"
         chmod +x "$appimagetool"
+    fi
+}
+
+# appimagetool otherwise downloads the AppImage runtime on every build;
+# keep a copy in tools/ so builds work offline.
+ensure_runtime() {
+    if [[ ! -s "$runtime" ]]; then
+        echo "==> Downloading AppImage runtime..."
+        mkdir -p "$tools_dir"
+        curl -fL -o "$runtime" \
+            "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$arch"
     fi
 }
 
@@ -46,9 +58,10 @@ exec "\$HERE/usr/lib/zilch/$exe" "\$@"
 APPRUN
     chmod +x "$appdir/AppRun"
     ensure_appimagetool
+    ensure_runtime
     echo "==> Packaging dist/$out"
     ARCH="$arch" "$appimagetool" --appimage-extract-and-run --no-appstream \
-        "$appdir" "dist/$out"
+        --runtime-file "$runtime" "$appdir" "dist/$out"
 }
 
 build_qt() {
