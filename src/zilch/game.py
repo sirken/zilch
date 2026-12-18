@@ -288,6 +288,48 @@ class ZilchGame:
         self._next_turn()
         return True
 
+    # -- persistence ---------------------------------------------------------------
+    _STATE_FIELDS = (
+        "rounds", "min_entry", "end_mode", "target", "final_trigger", "current",
+        "round", "phase", "message", "dice", "held", "locked", "turn_total",
+        "lost_total", "hot_dice",
+    )
+
+    def to_dict(self) -> dict:
+        """JSON-serialisable snapshot of the whole game (for resuming later)."""
+        data = {k: getattr(self, k) for k in self._STATE_FIELDS}
+        data["players"] = [vars(p).copy() for p in self.players]
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict, rng: random.Random | None = None) -> "ZilchGame":
+        players = data["players"]
+        g = cls([p["name"] for p in players], rng=rng,
+                end_mode=data["end_mode"], target=data["target"])
+        g.players = [Player(**p) for p in players]
+        for k in cls._STATE_FIELDS:
+            setattr(g, k, data[k])
+        if not (0 <= g.current < len(g.players)) or g.phase not in (
+            "ready", "rolled", "zilch", "over"
+        ):
+            raise ValueError("corrupt saved game")
+        for k in ("dice", "held", "locked"):
+            if len(getattr(g, k)) != NUM_DICE:
+                raise ValueError("corrupt saved game")
+        return g
+
+    def record_info(self) -> dict:
+        """Keyword arguments for :func:`zilch.db.record_game`."""
+        return {
+            "mode": self.mode,
+            "rounds": self.rounds_played,
+            "min_entry": self.min_entry,
+            "players": self.results(),
+            "goal": self.goal_text,
+            "end_mode": self.end_mode,
+            "target": self.target if self.end_mode == "points" else 0,
+        }
+
     # -- internals -------------------------------------------------------------------
     def _reset_dice(self) -> None:
         self.dice = [0] * NUM_DICE

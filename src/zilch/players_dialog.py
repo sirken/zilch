@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
+    QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QSpinBox,
+    QVBoxLayout,
 )
 
 from .players_common import MAX_PLAYERS, MIN_PLAYERS
@@ -34,6 +35,10 @@ class PlayersDialog(QDialog):
             self._edits.append(edit)
         layout.addLayout(form)
 
+        self._min_entry = QCheckBox("Need 1,000 points in one turn to get on the board")
+        self._min_entry.setChecked(True)
+        layout.addWidget(self._min_entry)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -55,6 +60,9 @@ class PlayersDialog(QDialog):
             label.setVisible(i < n)
             edit.setVisible(i < n)
         self.adjustSize()
+
+    def min_entry(self) -> bool:
+        return self._min_entry.isChecked()
 
     def names(self) -> list[str]:
         n = self._count.value()

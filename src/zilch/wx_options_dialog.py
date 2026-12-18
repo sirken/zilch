@@ -25,8 +25,8 @@ class OptionsDialog(wx.Dialog):
 
         rules_box = wx.StaticBoxSizer(wx.VERTICAL, self, "Rules")
         rb = rules_box.GetStaticBox()
-        self._min_entry = wx.CheckBox(rb, label="Need 1,000 points in one turn to get on the board")
-        self._min_entry.SetValue(bool(self._settings.get("min_entry_enabled", True)))
+        self._min_entry = wx.CheckBox(rb, label="Single player: need 1,000 points in one turn to get on the board")
+        self._min_entry.SetValue(config.single_min_entry(self._settings))
         rules_box.Add(self._min_entry, 0, wx.ALL, 6)
         end = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
         self._by_rounds = wx.RadioButton(rb, label="End after a number of rounds:", style=wx.RB_GROUP)
@@ -48,7 +48,8 @@ class OptionsDialog(wx.Dialog):
         for rbtn in (self._by_rounds, self._by_points):
             rbtn.Bind(wx.EVT_RADIOBUTTON, lambda e: self._sync_end_mode())
         self._sync_end_mode()
-        note = wx.StaticText(rb, label="Rule changes take effect in the next game.")
+        note = wx.StaticText(rb, label="Rule changes take effect in the next game. Multiplayer games\n"
+                                       "set the 1,000-point rule when you enter player names.")
         note.SetForegroundColour(wx.Colour("#78909c"))
         rules_box.Add(note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
         outer.Add(rules_box, 0, wx.EXPAND | wx.ALL, 10)
@@ -81,7 +82,7 @@ class OptionsDialog(wx.Dialog):
 
     def _on_save(self, event: wx.CommandEvent) -> None:
         self._settings["auto_roll_after_bank"] = self._auto_roll.GetValue()
-        self._settings["min_entry_enabled"] = self._min_entry.GetValue()
+        self._settings["single_min_entry"] = self._min_entry.GetValue()
         self._settings["end_mode"] = "points" if self._by_points.GetValue() else "rounds"
         self._settings["rounds"] = self._rounds.GetValue()
         self._settings["target_points"] = self._target.GetValue()

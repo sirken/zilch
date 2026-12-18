@@ -23,7 +23,9 @@ def data_dir() -> Path:
 
 DEFAULTS: dict = {
     "auto_roll_after_bank": True,  # next turn rolls automatically after banking
-    "min_entry_enabled": True,   # need 1,000 in one turn to get on the board
+    # Single player: need 1,000 in one turn to get on the board. (Multiplayer
+    # games choose this in the new-game dialog, on by default.)
+    "single_min_entry": False,
     "end_mode": "rounds",        # "rounds" or "points"
     "rounds": 10,
     "target_points": 10000,
@@ -43,7 +45,9 @@ def load() -> dict:
     path = _config_path()
     if path.exists():
         try:
-            return {**DEFAULTS, **json.loads(path.read_text())}
+            cfg = {**DEFAULTS, **json.loads(path.read_text())}
+            cfg.pop("min_entry_enabled", None)  # replaced by single_min_entry
+            return cfg
         except Exception:
             pass
     return dict(DEFAULTS)
@@ -53,8 +57,12 @@ def save(cfg: dict) -> None:
     _config_path().write_text(json.dumps(cfg, indent=2))
 
 
-def min_entry(cfg: dict) -> int:
-    return MIN_ENTRY_POINTS if cfg.get("min_entry_enabled", True) else 0
+def min_entry(enabled: bool) -> int:
+    return MIN_ENTRY_POINTS if enabled else 0
+
+
+def single_min_entry(cfg: dict) -> bool:
+    return bool(cfg.get("single_min_entry", False))
 
 
 def end_mode(cfg: dict) -> str:
@@ -69,14 +77,21 @@ def target_points(cfg: dict) -> int:
     return max(MIN_TARGET, min(MAX_TARGET, n))
 
 
-def game_kwargs(cfg: dict) -> dict:
+def game_kwargs(cfg: dict, min_entry_on: bool) -> dict:
     """Keyword arguments for ZilchGame from the saved settings."""
     return {
         "rounds": rounds(cfg),
-        "min_entry": min_entry(cfg),
+        "min_entry": min_entry(min_entry_on),
         "end_mode": end_mode(cfg),
         "target": target_points(cfg),
     }
+
+
+def game_type(cfg: dict) -> tuple[str, int]:
+    """(end_mode, rounds-or-target) for the configured game, as used by db leaderboards."""
+    if end_mode(cfg) == "points":
+        return ("points", target_points(cfg))
+    return ("rounds", rounds(cfg))
 
 
 def rounds(cfg: dict) -> int:

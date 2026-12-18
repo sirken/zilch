@@ -30,8 +30,8 @@ class OptionsDialog(QDialog):
 
         rules = QGroupBox("Rules")
         rl = QFormLayout(rules)
-        self._min_entry = QCheckBox("Need 1,000 points in one turn to get on the board")
-        self._min_entry.setChecked(bool(self._settings.get("min_entry_enabled", True)))
+        self._min_entry = QCheckBox("Single player: need 1,000 points in one turn to get on the board")
+        self._min_entry.setChecked(config.single_min_entry(self._settings))
         rl.addRow(self._min_entry)
 
         end = QGridLayout()
@@ -59,7 +59,8 @@ class OptionsDialog(QDialog):
          else self._by_rounds).setChecked(True)
         self._by_rounds.toggled.connect(self._sync_end_mode)
         self._sync_end_mode()
-        note = QLabel("Rule changes take effect in the next game.")
+        note = QLabel("Rule changes take effect in the next game. Multiplayer games\n"
+                      "set the 1,000-point rule when you enter player names.")
         note.setStyleSheet("color: #78909c; font-size: 11px;")
         rl.addRow(note)
         layout.addWidget(rules)
@@ -90,7 +91,7 @@ class OptionsDialog(QDialog):
 
     def _save(self) -> None:
         self._settings["auto_roll_after_bank"] = self._auto_roll.isChecked()
-        self._settings["min_entry_enabled"] = self._min_entry.isChecked()
+        self._settings["single_min_entry"] = self._min_entry.isChecked()
         self._settings["end_mode"] = "points" if self._by_points.isChecked() else "rounds"
         self._settings["rounds"] = self._rounds.value()
         self._settings["target_points"] = self._target.value()

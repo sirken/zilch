@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
@@ -54,26 +54,42 @@ def _fill(table: QTableWidget, columns, rows: list[dict]) -> None:
 
 
 class StatsDialog(QDialog):
-    def __init__(self, parent=None):
+    def __init__(self, default_type: db.GameType | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Stats")
-        self.resize(720, 620)
+        self.resize(760, 820)
+        self._default_type = default_type
         layout = QVBoxLayout(self)
 
-        title = QLabel("Top 5 Scores")
-        title.setStyleSheet("font-weight: bold; color: #37474f;")
-        layout.addWidget(title)
+        def heading(text: str) -> QLabel:
+            lbl = QLabel(text)
+            lbl.setStyleSheet("font-weight: bold; color: #37474f;")
+            return lbl
+
+        def five_row_height(t: QTableWidget) -> int:
+            return (t.horizontalHeader().sizeHint().height()
+                    + 5 * t.verticalHeader().defaultSectionSize() + 4)
+
+        # Leaderboard for one kind of game.
+        top_row = QHBoxLayout()
+        top_row.addWidget(heading("Top 5 for"))
+        self.type_combo = QComboBox()
+        self.type_combo.setMinimumWidth(260)
+        self.type_combo.currentIndexChanged.connect(self._load_leaderboard)
+        top_row.addWidget(self.type_combo)
+        top_row.addStretch()
+        layout.addLayout(top_row)
         self.top_table = _make_table(db.TOP_COLUMNS)
-        self.top_table.setFixedHeight(
-            self.top_table.horizontalHeader().sizeHint().height()
-            + 5 * self.top_table.verticalHeader().defaultSectionSize() + 4
-        )
+        self.top_table.setFixedHeight(five_row_height(self.top_table))
         layout.addWidget(self.top_table)
 
+        layout.addWidget(heading("Top 5 Turns"))
+        self.turns_table = _make_table(db.TURN_COLUMNS)
+        self.turns_table.setFixedHeight(five_row_height(self.turns_table))
+        layout.addWidget(self.turns_table)
+
         hist_row = QHBoxLayout()
-        hist_title = QLabel("Previous Games")
-        hist_title.setStyleSheet("font-weight: bold; color: #37474f;")
-        hist_row.addWidget(hist_title)
+        hist_row.addWidget(heading("Previous Games"))
         hist_row.addStretch()
         self.count_label = QLabel()
         self.count_label.setStyleSheet("color: #78909c;")
@@ -105,13 +121,33 @@ class StatsDialog(QDialog):
         self.filter_edit.setFocus()
 
     def _load(self) -> None:
-        _fill(self.top_table, db.TOP_COLUMNS, db.top_scores(5))
-        self.top_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        # Game types: everything played, plus the current settings' type.
+        types = db.game_types()
+        if self._default_type and self._default_type not in types:
+            types.append(self._default_type)
+        self.type_combo.blockSignals(True)
+        self.type_combo.clear()
+        for t in types:
+            self.type_combo.addItem(db.leaderboard_label(t), t)
+        if self._default_type in types:
+            self.type_combo.setCurrentIndex(types.index(self._default_type))
+        self.type_combo.blockSignals(False)
+        self._load_leaderboard()
+
+        _fill(self.turns_table, db.TURN_COLUMNS, db.top_turns(5))
+        self.turns_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+
         self._rows = db.all_results()
         _fill(self.hist_table, db.RESULT_COLUMNS, self._rows)
         # Newest first by default.
         self.hist_table.sortItems(0, Qt.SortOrder.DescendingOrder)
         self._apply_filter()
+
+    def _load_leaderboard(self) -> None:
+        game_type = self.type_combo.currentData()
+        rows = db.leaderboard(tuple(game_type)) if game_type else []
+        _fill(self.top_table, db.TOP_COLUMNS, rows)
+        self.top_table.sortItems(0, Qt.SortOrder.AscendingOrder)
 
     def _apply_filter(self) -> None:
         needle = self.filter_edit.text().strip().lower()

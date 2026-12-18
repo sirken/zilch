@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
 
-from . import __version__, config as cfg_module, db, presenter, texts
+from . import __version__, config as cfg_module, db, presenter, savegame, texts
 from .game import ZilchGame
 from .options_dialog import OptionsDialog
 from .players_dialog import PlayersDialog
@@ -57,7 +57,7 @@ class ZilchWindow(QMainWindow):
         self._anim_timer.timeout.connect(self._on_anim_tick)
 
         self._build_ui()
-        self._start_single()
+        self._resume_or_start()
 
     # -- UI construction ---------------------------------------------------------
     def _build_ui(self) -> None:
@@ -103,7 +103,7 @@ class ZilchWindow(QMainWindow):
 
         self.round_label = QLabel()
         self.round_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.round_label.setStyleSheet("color: #37474f; font-weight: bold;")
+        self.round_label.setStyleSheet("color: #37474f; font-size: 16px; font-weight: bold;")
         root.addWidget(self.round_label)
 
         # Dice.
@@ -119,11 +119,9 @@ class ZilchWindow(QMainWindow):
         dice_row.addStretch()
         root.addLayout(dice_row)
 
-        # Turn total + buttons.
+        # Buttons, centred under the dice.
         action_row = QHBoxLayout()
-        self.turn_label = QLabel()
-        self.turn_label.setStyleSheet("font-size: 16px; font-weight: bold; color: #1a237e;")
-        action_row.addWidget(self.turn_label)
+        action_row.setSpacing(10)
         action_row.addStretch()
         self.bank_button = QPushButton("Bank  (Enter)")
         self.bank_button.setStyleSheet(_button_style("#1565c0", "#1976d2", "#0d47a1"))
@@ -133,8 +131,16 @@ class ZilchWindow(QMainWindow):
         self.roll_button.clicked.connect(self._on_space)
         for b in (self.bank_button, self.roll_button):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setMinimumWidth(200)  # stable width when the label changes
             action_row.addWidget(b)
+        action_row.addStretch()
         root.addLayout(action_row)
+
+        # Turn total.
+        self.turn_label = QLabel()
+        self.turn_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.turn_label.setStyleSheet("font-size: 18px; font-weight: bold; color: #1a237e;")
+        root.addWidget(self.turn_label)
 
         self.status_label = QLabel()
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -162,6 +168,7 @@ class ZilchWindow(QMainWindow):
         while self.players_row.count():
             item = self.players_row.takeAt(0)
             if item.widget():
+                item.widget().setParent(None)  # hide now; deleteLater is deferred
                 item.widget().deleteLater()
         self.player_cards = []
         for _ in self.game.players:
@@ -170,27 +177,49 @@ class ZilchWindow(QMainWindow):
             self.player_cards.append(card)
 
     # -- game lifecycle -------------------------------------------------------------
-    def _begin(self, names: list[str]) -> None:
+    def _begin(self, names: list[str], min_entry_on: bool) -> None:
+        finished = self.game is not None and self.game.is_over
+        self._set_game(ZilchGame(names, **cfg_module.game_kwargs(self._cfg, min_entry_on)))
+        if finished:
+            self._auto_roll_soon()  # starting fresh after a finished game
+
+    def _set_game(self, game: ZilchGame) -> None:
         self._stop_animation()
-        self.game = ZilchGame(names, **cfg_module.game_kwargs(self._cfg))
+        self.game = game
         self._recorded = False
         self._rebuild_player_cards()
         self._refresh()
 
+    def _resume_or_start(self) -> None:
+        saved = savegame.load()
+        if saved is None:
+            self._start_single()
+            return
+        game, self._solo_unnamed = saved
+        self._set_game(game)
+
+    def _autosave(self) -> None:
+        if self.game.is_over:
+            if self._recorded:
+                savegame.clear()
+        else:
+            savegame.save(self.game, self._solo_unnamed)
+
     def _start_single(self) -> None:
         name = self._cfg.get("player_name", "").strip()
         self._solo_unnamed = not name
-        self._begin([name or DEFAULT_SOLO_NAME])
+        self._begin([name or DEFAULT_SOLO_NAME], cfg_module.single_min_entry(self._cfg))
 
     def _start_multi(self) -> None:
         dlg = PlayersDialog(self._cfg.get("player_name", ""), self)
         if dlg.exec():
             self._solo_unnamed = False
-            self._begin(dlg.names())
+            self._begin(dlg.names(), dlg.min_entry())
 
     def _restart_same(self) -> None:
         if self.game and len(self.game.players) > 1:
-            self._begin([p.name for p in self.game.players])
+            # Same players, same 1,000-point choice as the game just played.
+            self._begin([p.name for p in self.game.players], self.game.min_entry > 0)
         else:
             self._start_single()
 
@@ -216,6 +245,7 @@ class ZilchWindow(QMainWindow):
         self.roll_button.setEnabled(not self._animating and presenter.roll_enabled(g))
         self.bank_button.setEnabled(not self._animating and g.can_bank)
         self._set_status(*presenter.status(g))
+        self._autosave()
 
     def _set_status(self, text: str, color: str) -> None:
         self.status_label.setText(text)
@@ -324,8 +354,12 @@ class ZilchWindow(QMainWindow):
         if self.game.is_over:
             self._handle_game_over()
         elif self._cfg.get("auto_roll_after_bank", True):
-            game = self.game
-            QTimer.singleShot(400, lambda: self.game is game and self._roll())
+            self._auto_roll_soon()
+
+    def _auto_roll_soon(self) -> None:
+        """Roll shortly, unless a different game has started by then."""
+        game = self.game
+        QTimer.singleShot(400, lambda: self.game is game and self._roll())
 
     def _toggle_hold(self, index: int) -> None:
         if not self._animating and self.game.toggle_hold(index):
@@ -358,7 +392,7 @@ class ZilchWindow(QMainWindow):
                 self._cfg["player_name"] = name
                 cfg_module.save(self._cfg)
                 self._solo_unnamed = False
-        db.record_game(g.mode, g.rounds_played, g.min_entry, g.results(), goal=g.goal_text)
+        db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()
 
@@ -379,7 +413,7 @@ class ZilchWindow(QMainWindow):
                 self._refresh()
 
     def _show_stats(self) -> None:
-        StatsDialog(self).exec()
+        StatsDialog(cfg_module.game_type(self._cfg), self).exec()
 
     def _show_help(self) -> None:
         def k(text: str) -> str:

@@ -203,7 +203,7 @@ class DbTests(unittest.TestCase):
             db.record_game("Single", 10, 1000, [
                 {"name": "Ann", "score": 7000, "result": "Solo"},
             ], db_path=path)
-            top = db.top_scores(5, db_path=path)
+            top = db.leaderboard(("rounds", 10), db_path=path)
             self.assertEqual([r["score"] for r in top], [7000, 5000, 3000])
             self.assertEqual(top[0]["rank"], 1)
             rows = db.all_results(db_path=path)
@@ -235,8 +235,96 @@ class DbTests(unittest.TestCase):
             rows = db.all_results(db_path=path)
             self.assertEqual(rows[0]["goal"], "10 rounds")
             db.record_game("Single", 7, 1000, [{"name": "New", "score": 10050, "result": "Solo"}],
-                           db_path=path, goal="10,000 pts")
-            self.assertEqual(db.top_scores(1, db_path=path)[0]["goal"], "10,000 pts")
+                           db_path=path, end_mode="points", target=10000)
+            self.assertEqual(db.leaderboard(("points", 10000), db_path=path)[0]["name"], "New")
+            self.assertEqual(db.game_types(db_path=path), [("rounds", 10), ("points", 10000)])
+
+    def test_leaderboards(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.db"
+            db.init_db(path)
+
+            def rec(end_mode, value, rounds, players):
+                db.record_game("Multi" if len(players) > 1 else "Single", rounds, 1000,
+                               [{"name": n, "score": sc, "result": "-", "best_turn": bt}
+                                for n, sc, bt in players],
+                               db_path=path, end_mode=end_mode,
+                               target=value if end_mode == "points" else 0)
+
+            rec("rounds", 10, 10, [("A", 6000, 1500)])
+            rec("rounds", 5, 5, [("B", 9000, 3000)])            # different game type
+            rec("points", 10000, 14, [("C", 10200, 1200), ("D", 9800, 4000)])
+            rec("points", 10000, 9, [("E", 10050, 2000)])
+            rec("points", 5000, 4, [("F", 5100, 2500)])
+
+            self.assertEqual([r["name"] for r in db.leaderboard(("rounds", 10), db_path=path)], ["A"])
+            # Fewest rounds first; D fell short of the target so isn't ranked.
+            pts = db.leaderboard(("points", 10000), db_path=path)
+            self.assertEqual([(r["name"], r["rounds"]) for r in pts], [("E", 9), ("C", 14)])
+            self.assertEqual(
+                db.game_types(db_path=path),
+                [("rounds", 5), ("rounds", 10), ("points", 5000), ("points", 10000)],
+            )
+            turns = db.top_turns(3, db_path=path)
+            self.assertEqual([(r["name"], r["best_turn"]) for r in turns],
+                             [("D", 4000), ("B", 3000), ("F", 2500)])
+            self.assertEqual(turns[0]["rank"], 1)
+
+
+class ConfigTests(unittest.TestCase):
+    def test_single_player_entry_rule_off_by_default(self):
+        from zilch import config
+        cfg = dict(config.DEFAULTS)
+        self.assertFalse(config.single_min_entry(cfg))
+        self.assertEqual(config.game_kwargs(cfg, False)["min_entry"], 0)
+        self.assertEqual(config.game_kwargs(cfg, True)["min_entry"], 1000)
+
+
+class SaveGameTests(unittest.TestCase):
+    def setUp(self):
+        import os
+        self._tmp = tempfile.TemporaryDirectory()
+        self._old = os.environ.get("XDG_DATA_HOME")
+        os.environ["XDG_DATA_HOME"] = self._tmp.name
+
+    def tearDown(self):
+        import os
+        if self._old is None:
+            os.environ.pop("XDG_DATA_HOME", None)
+        else:
+            os.environ["XDG_DATA_HOME"] = self._old
+        self._tmp.cleanup()
+
+    def test_round_trip_mid_turn(self):
+        from zilch import savegame
+        g = ZilchGame(["Ann", "Bob"], min_entry=1000, end_mode="points", target=5000,
+                      rng=random.Random(1))
+        g.roll()
+        while g.phase == "zilch":
+            g.end_zilch_turn()
+            g.roll()
+        g.hold_all()
+        g.players[1].score = 1234
+        savegame.save(g, solo_unnamed=False)
+        loaded, unnamed = savegame.load()
+        self.assertFalse(unnamed)
+        self.assertEqual(loaded.to_dict(), g.to_dict())
+        self.assertEqual(loaded.selection_score, g.selection_score)
+        # The restored game keeps playing.
+        loaded.roll()
+        self.assertIn(loaded.phase, ("rolled", "zilch"))
+
+    def test_finished_or_corrupt_saves_are_ignored(self):
+        from zilch import savegame
+        from zilch.config import data_dir
+        self.assertIsNone(savegame.load())
+        g = ZilchGame(["A"], rounds=1, min_entry=0)
+        g.phase = "over"
+        savegame.save(g)
+        self.assertIsNone(savegame.load())
+        (data_dir() / "savegame.json").write_text("{not json")
+        self.assertIsNone(savegame.load())
+        self.assertFalse((data_dir() / "savegame.json").exists())
 
 
 if __name__ == "__main__":

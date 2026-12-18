@@ -48,7 +48,9 @@ on first use.
 | macOS    | `~/Library/Application Support/zilch/` |
 | Windows  | `%APPDATA%\zilch\` |
 
-`zilch.db` (SQLite game history) and `config.json` (options).
+`zilch.db` (SQLite game history), `config.json` (options), and `savegame.json` (the game in
+progress). The game in progress is saved after every action. If you quit partway through, it
+picks up where you left off the next time you open Zilch.
 
 ---
 
@@ -69,8 +71,9 @@ Rules follow <https://officialgamerules.org/game-rules/zilch/>.
 4. **Zilch:** if a roll has no scoring dice, you lose everything earned that turn.
 5. **Hot dice:** if all six dice have been set aside, you roll all six again and keep building the
    turn total.
-6. **Getting on the board** (option, on by default): your first banked turn must be worth at least
-   1,000 points.
+6. **Getting on the board**: your first banked turn must be worth at least 1,000 points. This rule
+   is on by default for multiplayer, where you choose it on the player-names screen. It's off by
+   default for single player, where you turn it on in Options.
 
 The game ends in one of two ways, chosen in Options:
 
@@ -121,14 +124,16 @@ plus two 5s. The scoring panel highlights the combinations in your current selec
 - **Single player** (default): uses the name from Options. If no name is set, you're asked for it
   when the game ends, and it's saved.
 - **Multiplayer** (2–6 players, `Ctrl+M`): you're asked for player names, and Player 1 is
-  pre-filled from Options.
+  pre-filled from Options. The same screen has the 1,000-point rule, checked by default.
+
+When a game finishes, starting a new one (`Space`, `Enter`, or the Game menu) rolls automatically.
 
 ## Options
 
 | Option | Default |
 |---|---|
 | Auto-roll the next turn after banking | On |
-| Need 1,000 points in one turn to get on the board | On |
+| Single player: need 1,000 points in one turn to get on the board | Off |
 | Game ends after a number of rounds **or** at a points target | Rounds |
 | Number of rounds | 10 |
 | Points target | 10,000 |
@@ -136,7 +141,14 @@ plus two 5s. The scoring panel highlights the combinations in your current selec
 
 ## Stats
 
-- **Top 5 scores**
+Scores are only comparable between games of the same kind, so the leaderboard is per game type.
+
+- **Top 5 for [game type]**: pick any type you've played, such as "10 rounds" or "First to 10,000".
+  It defaults to your current settings.
+  - Rounds games rank by **highest score**.
+  - Points games rank by **fewest rounds** to reach the target, with ties going to the higher
+    score. Players who didn't reach the target aren't ranked.
+- **Top 5 turns**: the highest points banked in a single turn, across all games.
 - **Previous games**, newest first, with one row per player per game: date, player, score,
   result, mode, goal (e.g. "10 rounds" or "10,000 pts"), rounds played, best turn, zilches
 - A filter box that searches every column
@@ -152,7 +164,8 @@ src/zilch/
   game.py            Game state: turns, rounds, players, banking, hot dice
   presenter.py       Toolkit-neutral display text/state used by both UIs
   config.py          JSON settings
-  db.py              SQLite game history
+  db.py              SQLite game history, leaderboards
+  savegame.py        Save / resume the game in progress
   texts.py           Help / rules text
   widgets_common.py  Die pip layout + colours
 

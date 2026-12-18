@@ -12,7 +12,7 @@ from pathlib import Path
 
 import wx
 
-from . import __version__, config as cfg_module, db, presenter, texts
+from . import __version__, config as cfg_module, db, presenter, savegame, texts
 from .game import ZilchGame
 from .scoring import COMBOS, NUM_DICE
 from .wx_options_dialog import OptionsDialog
@@ -50,7 +50,7 @@ class ZilchFrame(wx.Frame):
 
         self._build_ui()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
-        self._start_single()
+        self._resume_or_start()
 
     # -- UI construction -------------------------------------------------------------
     def _build_ui(self) -> None:
@@ -86,7 +86,7 @@ class ZilchFrame(wx.Frame):
         root.Add(self.players_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
 
         self.round_label = wx.StaticText(self.panel, style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
-        self.round_label.SetFont(self.round_label.GetFont().Bold())
+        self.round_label.SetFont(wx.Font(wx.FontInfo(self.round_label.GetFont().GetPointSize() + 2).Bold()))
         self.round_label.SetForegroundColour(wx.Colour(presenter.TEXT_FG))
         root.Add(self.round_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
 
@@ -101,12 +101,8 @@ class ZilchFrame(wx.Frame):
         dice_row.AddStretchSpacer()
         root.Add(dice_row, 0, wx.EXPAND | wx.TOP, 10)
 
+        # Buttons, centred under the dice.
         action_row = wx.BoxSizer(wx.HORIZONTAL)
-        self.turn_label = wx.StaticText(self.panel)
-        base = self.turn_label.GetFont()
-        self.turn_label.SetFont(wx.Font(wx.FontInfo(base.GetPointSize() + 3).Bold()))
-        self.turn_label.SetForegroundColour(wx.Colour(presenter.TOTAL_FG))
-        action_row.Add(self.turn_label, 0, wx.ALIGN_CENTER_VERTICAL)
         action_row.AddStretchSpacer()
         self.bank_button = ColorButton(self.panel, "Bank  (Enter)", bg="#1565c0",
                                        hover_bg="#1976d2", press_bg="#0d47a1")
@@ -114,13 +110,23 @@ class ZilchFrame(wx.Frame):
         self.roll_button = ColorButton(self.panel, "Roll  (Space)", bg="#2e7d32",
                                        hover_bg="#388e3c", press_bg="#1b5e20")
         self.roll_button.on_click = self._on_space
-        action_row.Add(self.bank_button, 0, wx.RIGHT, 8)
+        for b in (self.bank_button, self.roll_button):
+            b.SetMinSize((200, 36))  # stable width when the label changes
+        action_row.Add(self.bank_button, 0, wx.RIGHT, 10)
         action_row.Add(self.roll_button, 0)
+        action_row.AddStretchSpacer()
         root.Add(action_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
+
+        # Turn total.
+        self.turn_label = wx.StaticText(self.panel, style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
+        base = self.turn_label.GetFont()
+        self.turn_label.SetFont(wx.Font(wx.FontInfo(base.GetPointSize() + 4).Bold()))
+        self.turn_label.SetForegroundColour(wx.Colour(presenter.TOTAL_FG))
+        root.Add(self.turn_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
 
         self.status_label = wx.StaticText(self.panel, style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
         self.status_label.SetFont(wx.Font(wx.FontInfo(base.GetPointSize() + 2).Bold()))
-        root.Add(self.status_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 14)
+        root.Add(self.status_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
 
         header = wx.StaticText(self.panel, label="Scoring")
         header.SetFont(header.GetFont().Bold())
@@ -155,31 +161,53 @@ class ZilchFrame(wx.Frame):
             self.player_cards.append(card)
 
     # -- game lifecycle ---------------------------------------------------------------
-    def _begin(self, names: list[str]) -> None:
+    def _begin(self, names: list[str], min_entry_on: bool) -> None:
+        finished = self.game is not None and self.game.is_over
+        self._set_game(ZilchGame(names, **cfg_module.game_kwargs(self._cfg, min_entry_on)))
+        if finished:
+            self._auto_roll_soon()  # starting fresh after a finished game
+
+    def _set_game(self, game: ZilchGame) -> None:
         self._stop_animation()
-        self.game = ZilchGame(names, **cfg_module.game_kwargs(self._cfg))
+        self.game = game
         self._recorded = False
         self._rebuild_player_cards()
         self._refresh()
         self.Fit()
 
+    def _resume_or_start(self) -> None:
+        saved = savegame.load()
+        if saved is None:
+            self._start_single()
+            return
+        game, self._solo_unnamed = saved
+        self._set_game(game)
+
+    def _autosave(self) -> None:
+        if self.game.is_over:
+            if self._recorded:
+                savegame.clear()
+        else:
+            savegame.save(self.game, self._solo_unnamed)
+
     def _start_single(self) -> None:
         name = self._cfg.get("player_name", "").strip()
         self._solo_unnamed = not name
-        self._begin([name or DEFAULT_SOLO_NAME])
+        self._begin([name or DEFAULT_SOLO_NAME], cfg_module.single_min_entry(self._cfg))
 
     def _start_multi(self) -> None:
         dlg = PlayersDialog(self, self._cfg.get("player_name", ""))
         ok = dlg.ShowModal() == wx.ID_OK
-        names = dlg.names()
+        names, min_entry_on = dlg.names(), dlg.min_entry()
         dlg.Destroy()
         if ok:
             self._solo_unnamed = False
-            self._begin(names)
+            self._begin(names, min_entry_on)
 
     def _restart_same(self) -> None:
         if self.game and len(self.game.players) > 1:
-            self._begin([p.name for p in self.game.players])
+            # Same players, same 1,000-point choice as the game just played.
+            self._begin([p.name for p in self.game.players], self.game.min_entry > 0)
         else:
             self._start_single()
 
@@ -208,6 +236,7 @@ class ZilchFrame(wx.Frame):
         self.status_label.SetForegroundColour(wx.Colour(color))
         self.status_label.SetLabel(text)
         self.panel.Layout()
+        self._autosave()
 
     # -- roll animation ----------------------------------------------------------------------
     def _roll(self) -> None:
@@ -336,8 +365,12 @@ class ZilchFrame(wx.Frame):
         if self.game.is_over:
             self._handle_game_over()
         elif self._cfg.get("auto_roll_after_bank", True):
-            game = self.game
-            wx.CallLater(400, lambda: self.game is game and self._roll())
+            self._auto_roll_soon()
+
+    def _auto_roll_soon(self) -> None:
+        """Roll shortly, unless a different game has started by then."""
+        game = self.game
+        wx.CallLater(400, lambda: self.game is game and self._roll())
 
     def _toggle_hold(self, index: int) -> None:
         if not self._animating and self.game.toggle_hold(index):
@@ -373,7 +406,7 @@ class ZilchFrame(wx.Frame):
                 self._cfg["player_name"] = name
                 cfg_module.save(self._cfg)
                 self._solo_unnamed = False
-        db.record_game(g.mode, g.rounds_played, g.min_entry, g.results(), goal=g.goal_text)
+        db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()
         if len(g.players) > 1:
@@ -394,7 +427,7 @@ class ZilchFrame(wx.Frame):
         dlg.Destroy()
 
     def _show_stats(self) -> None:
-        dlg = StatsDialog(self)
+        dlg = StatsDialog(self, cfg_module.game_type(self._cfg))
         dlg.ShowModal()
         dlg.Destroy()
 

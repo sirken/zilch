@@ -28,11 +28,31 @@ TOP_COLUMNS: list[tuple[str, str, bool]] = [
     ("rank", "#", True),
     ("name", "Player", False),
     ("score", "Score", True),
-    ("mode", "Mode", False),
-    ("goal", "Goal", False),
     ("rounds", "Rounds", True),
+    ("mode", "Mode", False),
     ("played_at", "Date", False),
 ]
+TURN_COLUMNS: list[tuple[str, str, bool]] = [
+    ("rank", "#", True),
+    ("name", "Player", False),
+    ("best_turn", "Turn Score", True),
+    ("goal", "Game", False),
+    ("played_at", "Date", False),
+]
+
+# A game type is (end_mode, value): ("rounds", 10) or ("points", 10000).
+GameType = tuple[str, int]
+
+
+def goal_label(end_mode: str, value: int) -> str:
+    return f"{value:,} pts" if end_mode == "points" else f"{value} rounds"
+
+
+def leaderboard_label(game_type: GameType) -> str:
+    end_mode, value = game_type
+    if end_mode == "points":
+        return f"First to {value:,} (fewest rounds)"
+    return f"{value} rounds (highest score)"
 
 
 def _path(db_path: Path | None) -> Path:
@@ -63,7 +83,9 @@ def init_db(db_path: Path | None = None) -> None:
                 goal        TEXT    NOT NULL DEFAULT '',
                 rounds      INTEGER NOT NULL,  -- rounds actually played
                 num_players INTEGER NOT NULL,
-                min_entry   INTEGER NOT NULL
+                min_entry   INTEGER NOT NULL,
+                end_mode    TEXT    NOT NULL DEFAULT 'rounds',
+                target      INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS results (
                 id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,6 +104,16 @@ def init_db(db_path: Path | None = None) -> None:
         if "goal" not in cols:
             conn.execute("ALTER TABLE games ADD COLUMN goal TEXT NOT NULL DEFAULT ''")
             conn.execute("UPDATE games SET goal = rounds || ' rounds'")
+        if "end_mode" not in cols:
+            conn.execute(
+                "ALTER TABLE games ADD COLUMN end_mode TEXT NOT NULL DEFAULT 'rounds'"
+            )
+            conn.execute("ALTER TABLE games ADD COLUMN target INTEGER NOT NULL DEFAULT 0")
+            conn.execute(
+                "UPDATE games SET end_mode = 'points', "
+                "target = CAST(REPLACE(REPLACE(goal, ' pts', ''), ',', '') AS INTEGER) "
+                "WHERE goal LIKE '% pts'"
+            )
 
 
 def record_game(
@@ -91,18 +123,24 @@ def record_game(
     players: list[dict],
     db_path: Path | None = None,
     goal: str = "",
+    end_mode: str = "rounds",
+    target: int = 0,
 ) -> int:
-    """Store a finished game. ``rounds`` is the number of rounds played and
-    ``goal`` describes how the game ends (e.g. "10 rounds", "10,000 pts").
+    """Store a finished game. ``rounds`` is the number of rounds played;
+    ``end_mode``/``target`` say how it ended ("rounds", or "points" at ``target``).
 
     ``players`` items need keys: name, score, result, best_turn, zilches.
     """
     played_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with _connect(db_path) as conn:
         cur = conn.execute(
-            "INSERT INTO games (played_at, mode, goal, rounds, num_players, min_entry) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (played_at, mode, goal or f"{rounds} rounds", rounds, len(players), min_entry),
+            "INSERT INTO games (played_at, mode, goal, rounds, num_players, min_entry, "
+            "end_mode, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                played_at, mode,
+                goal or goal_label(end_mode, target if end_mode == "points" else rounds),
+                rounds, len(players), min_entry, end_mode, target,
+            ),
         )
         game_id = cur.lastrowid
         conn.executemany(
@@ -123,12 +161,52 @@ _SELECT = (
 )
 
 
-def top_scores(limit: int = 5, db_path: Path | None = None) -> list[dict]:
+def _ranked(rows) -> list[dict]:
+    return [{"rank": i + 1, **dict(r)} for i, r in enumerate(rows)]
+
+
+def game_types(db_path: Path | None = None) -> list[GameType]:
+    """Every kind of game that has been played, rounds games first."""
     with _connect(db_path) as conn:
         rows = conn.execute(
-            _SELECT + "ORDER BY r.score DESC, g.played_at ASC LIMIT ?", (limit,)
+            "SELECT DISTINCT end_mode, "
+            "CASE end_mode WHEN 'points' THEN target ELSE rounds END AS value "
+            "FROM games ORDER BY end_mode DESC, value"
         ).fetchall()
-    return [{"rank": i + 1, **dict(r)} for i, r in enumerate(rows)]
+    return [(r["end_mode"], r["value"]) for r in rows]
+
+
+def leaderboard(game_type: GameType, limit: int = 5, db_path: Path | None = None) -> list[dict]:
+    """Top results for one kind of game.
+
+    Rounds games rank by highest score. Points games rank by fewest rounds to
+    reach the target (ties: higher score); players who fell short aren't ranked.
+    """
+    end_mode, value = game_type
+    with _connect(db_path) as conn:
+        if end_mode == "points":
+            rows = conn.execute(
+                _SELECT + "WHERE g.end_mode = 'points' AND g.target = ? AND r.score >= g.target "
+                "ORDER BY g.rounds ASC, r.score DESC, g.played_at ASC LIMIT ?",
+                (value, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                _SELECT + "WHERE g.end_mode = 'rounds' AND g.rounds = ? "
+                "ORDER BY r.score DESC, g.played_at ASC LIMIT ?",
+                (value, limit),
+            ).fetchall()
+    return _ranked(rows)
+
+
+def top_turns(limit: int = 5, db_path: Path | None = None) -> list[dict]:
+    """Highest single-turn scores across all games (one entry per player per game)."""
+    with _connect(db_path) as conn:
+        rows = conn.execute(
+            _SELECT + "WHERE r.best_turn > 0 ORDER BY r.best_turn DESC, g.played_at ASC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return _ranked(rows)
 
 
 def all_results(db_path: Path | None = None) -> list[dict]:

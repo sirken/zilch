@@ -71,20 +71,29 @@ class _SortableList(wx.ListCtrl):
 
 
 class StatsDialog(wx.Dialog):
-    def __init__(self, parent: wx.Window):
-        super().__init__(parent, title="Stats", size=(760, 640),
+    def __init__(self, parent: wx.Window, default_type: db.GameType | None = None):
+        super().__init__(parent, title="Stats", size=(780, 820),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self._default_type = default_type
+        self._types: list[db.GameType] = []
         outer = wx.BoxSizer(wx.VERTICAL)
 
         def heading(text: str) -> wx.StaticText:
             lbl = wx.StaticText(self, label=text)
-            lbl.SetFont(lbl.GetFont().Bold())
-            lbl.SetForegroundColour(wx.Colour("#37474f"))
+            lbl.SetFont(lbl.GetFont().Bold())  # theme colour: readable in light and dark
             return lbl
 
-        outer.Add(heading("Top 5 Scores"), 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
-        self.top_list = _SortableList(self, db.TOP_COLUMNS, height=170)
+        top_row = wx.BoxSizer(wx.HORIZONTAL)
+        top_row.Add(heading("Top 5 for"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.type_choice = wx.Choice(self, size=(280, -1))
+        top_row.Add(self.type_choice, 0, wx.ALIGN_CENTER_VERTICAL)
+        outer.Add(top_row, 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
+        self.top_list = _SortableList(self, db.TOP_COLUMNS, height=150)
         outer.Add(self.top_list, 0, wx.EXPAND | wx.ALL, 12)
+
+        outer.Add(heading("Top 5 Turns"), 0, wx.LEFT | wx.RIGHT, 12)
+        self.turns_list = _SortableList(self, db.TURN_COLUMNS, height=150)
+        outer.Add(self.turns_list, 0, wx.EXPAND | wx.ALL, 12)
 
         hist_row = wx.BoxSizer(wx.HORIZONTAL)
         hist_row.Add(heading("Previous Games"), 0, wx.ALIGN_CENTER_VERTICAL)
@@ -111,10 +120,11 @@ class StatsDialog(wx.Dialog):
         btn_row.Add(close_btn, 0)
         outer.Add(btn_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         self.SetSizer(outer)
-        self.SetMinSize(self.FromDIP(wx.Size(640, 520)))
-        self.SetSize(self.FromDIP(wx.Size(780, 660)))
+        self.SetMinSize(self.FromDIP(wx.Size(640, 640)))
+        self.SetSize(self.FromDIP(wx.Size(780, 820)))
         self.SetEscapeId(wx.ID_CLOSE)
 
+        self.type_choice.Bind(wx.EVT_CHOICE, lambda e: self._load_leaderboard())
         self.filter_ctrl.Bind(wx.EVT_TEXT, lambda e: self._apply_filter())
         self.filter_ctrl.Bind(wx.EVT_SEARCHCTRL_CANCEL_BTN,
                               lambda e: self.filter_ctrl.SetValue(""))
@@ -126,12 +136,29 @@ class StatsDialog(wx.Dialog):
         self.filter_ctrl.SetFocus()
 
     def _load(self) -> None:
-        self.top_list.set_rows(db.top_scores(5))
-        self.top_list.sort_by(0, True)
+        types = db.game_types()
+        if self._default_type and self._default_type not in types:
+            types.append(self._default_type)
+        self._types = types
+        self.type_choice.Set([db.leaderboard_label(t) for t in types])
+        if types:
+            idx = types.index(self._default_type) if self._default_type in types else 0
+            self.type_choice.SetSelection(idx)
+        self._load_leaderboard()
+
+        self.turns_list.set_rows(db.top_turns(5))
+        self.turns_list.sort_by(0, True)
+
         self._rows = db.all_results()
         if self.hist_list.sort_col is None:
             self.hist_list.sort_col, self.hist_list.sort_asc = 0, False  # newest first
         self._apply_filter()
+
+    def _load_leaderboard(self) -> None:
+        idx = self.type_choice.GetSelection()
+        rows = db.leaderboard(self._types[idx]) if 0 <= idx < len(self._types) else []
+        self.top_list.set_rows(rows)
+        self.top_list.sort_by(0, True)
 
     def _apply_filter(self) -> None:
         needle = self.filter_ctrl.GetValue().strip()

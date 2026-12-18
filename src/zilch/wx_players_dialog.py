@@ -28,6 +28,9 @@ class PlayersDialog(wx.Dialog):
             self._labels.append(label)
             self._edits.append(edit)
         outer.Add(self._grid, 1, wx.EXPAND | wx.ALL, 12)
+        self._min_entry = wx.CheckBox(self, label="Need 1,000 points in one turn to get on the board")
+        self._min_entry.SetValue(True)
+        outer.Add(self._min_entry, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
 
         btns = wx.StdDialogButtonSizer()
         ok = wx.Button(self, wx.ID_OK, "Start")
@@ -53,6 +56,9 @@ class PlayersDialog(wx.Dialog):
             edit.Show(i < n)
         self.Layout()
         self.Fit()
+
+    def min_entry(self) -> bool:
+        return self._min_entry.GetValue()
 
     def names(self) -> list[str]:
         n = self._count.GetValue()
