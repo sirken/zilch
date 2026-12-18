@@ -136,7 +136,7 @@ launch. A resumed game never rolls by itself.
 |---|---|
 | Auto-roll the next turn after banking | On |
 | Auto-roll when starting a new game | On |
-| Single player: need 1,000 points in one turn to get on the board | Off |
+| 1,000 points required in one turn to get on the board (single player) | Off |
 | Game ends after a number of rounds **or** at a points target | Rounds |
 | Number of rounds | 10 |
 | Points target | 10,000 |
