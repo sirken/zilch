@@ -22,6 +22,7 @@ def data_dir() -> Path:
 
 
 DEFAULTS: dict = {
+    "auto_roll_new_game": True,    # roll automatically when a new game starts
     "auto_roll_after_bank": True,  # next turn rolls automatically after banking
     # Single player: need 1,000 in one turn to get on the board. (Multiplayer
     # games choose this in the new-game dialog, on by default.)

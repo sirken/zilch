@@ -126,13 +126,16 @@ plus two 5s. The scoring panel highlights the combinations in your current selec
 - **Multiplayer** (2–6 players, `Ctrl+M`): you're asked for player names, and Player 1 is
   pre-filled from Options. The same screen has the 1,000-point rule, checked by default.
 
-When a game finishes, starting a new one (`Space`, `Enter`, or the Game menu) rolls automatically.
+New games roll automatically (Options → "Auto-roll when starting a new game"). That includes
+`Ctrl+N`, `Ctrl+M`, the Game menu, `Space`/`Enter` after a game finishes, and the first game at
+launch. A resumed game never rolls by itself.
 
 ## Options
 
 | Option | Default |
 |---|---|
 | Auto-roll the next turn after banking | On |
+| Auto-roll when starting a new game | On |
 | Single player: need 1,000 points in one turn to get on the board | Off |
 | Game ends after a number of rounds **or** at a points target | Rounds |
 | Number of rounds | 10 |

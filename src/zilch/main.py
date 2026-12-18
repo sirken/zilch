@@ -178,10 +178,9 @@ class ZilchWindow(QMainWindow):
 
     # -- game lifecycle -------------------------------------------------------------
     def _begin(self, names: list[str], min_entry_on: bool) -> None:
-        finished = self.game is not None and self.game.is_over
         self._set_game(ZilchGame(names, **cfg_module.game_kwargs(self._cfg, min_entry_on)))
-        if finished:
-            self._auto_roll_soon()  # starting fresh after a finished game
+        if self._cfg.get("auto_roll_new_game", True):
+            self._auto_roll_soon()
 
     def _set_game(self, game: ZilchGame) -> None:
         self._stop_animation()

@@ -21,6 +21,10 @@ class OptionsDialog(wx.Dialog):
                                       label="Auto-roll the next turn after banking")
         self._auto_roll.SetValue(bool(self._settings.get("auto_roll_after_bank", True)))
         gameplay_box.Add(self._auto_roll, 0, wx.ALL, 6)
+        self._auto_roll_new = wx.CheckBox(gameplay_box.GetStaticBox(),
+                                          label="Auto-roll when starting a new game")
+        self._auto_roll_new.SetValue(bool(self._settings.get("auto_roll_new_game", True)))
+        gameplay_box.Add(self._auto_roll_new, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
         outer.Add(gameplay_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
 
         rules_box = wx.StaticBoxSizer(wx.VERTICAL, self, "Rules")
@@ -82,6 +86,7 @@ class OptionsDialog(wx.Dialog):
 
     def _on_save(self, event: wx.CommandEvent) -> None:
         self._settings["auto_roll_after_bank"] = self._auto_roll.GetValue()
+        self._settings["auto_roll_new_game"] = self._auto_roll_new.GetValue()
         self._settings["single_min_entry"] = self._min_entry.GetValue()
         self._settings["end_mode"] = "points" if self._by_points.GetValue() else "rounds"
         self._settings["rounds"] = self._rounds.GetValue()

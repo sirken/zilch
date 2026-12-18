@@ -26,6 +26,9 @@ class OptionsDialog(QDialog):
         self._auto_roll = QCheckBox("Auto-roll the next turn after banking")
         self._auto_roll.setChecked(bool(self._settings.get("auto_roll_after_bank", True)))
         gl.addWidget(self._auto_roll)
+        self._auto_roll_new = QCheckBox("Auto-roll when starting a new game")
+        self._auto_roll_new.setChecked(bool(self._settings.get("auto_roll_new_game", True)))
+        gl.addWidget(self._auto_roll_new)
         layout.addWidget(gameplay)
 
         rules = QGroupBox("Rules")
@@ -91,6 +94,7 @@ class OptionsDialog(QDialog):
 
     def _save(self) -> None:
         self._settings["auto_roll_after_bank"] = self._auto_roll.isChecked()
+        self._settings["auto_roll_new_game"] = self._auto_roll_new.isChecked()
         self._settings["single_min_entry"] = self._min_entry.isChecked()
         self._settings["end_mode"] = "points" if self._by_points.isChecked() else "rounds"
         self._settings["rounds"] = self._rounds.value()
