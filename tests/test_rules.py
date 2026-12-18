@@ -67,6 +67,97 @@ class GameTests(unittest.TestCase):
         g.min_entry = 0
         self.assertTrue(g.can_bank)
 
+    def test_toggle_face(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+        g.dice = [5, 2, 5, 2, 2, 1]
+        g.locked = [False] * 6
+        self.assertTrue(g.toggle_face(2))
+        self.assertEqual(g.held, [False, True, False, True, True, False])
+        g.toggle_face(5)
+        self.assertEqual(g.selection_score, 300)
+        g.toggle_face(2)  # all 2s held -> release them
+        self.assertEqual(g.held, [True, False, True, False, False, False])
+        self.assertFalse(g.toggle_face(6))  # no 6s showing
+        # Locked dice are left alone.
+        g.locked = [True, False, False, False, False, False]
+        g.held = [False] * 6
+        g.toggle_face(5)
+        self.assertEqual(g.held, [False, False, True, False, False, False])
+
+    def test_cycle_face(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+        g.dice = [1, 2, 1, 3, 1, 4]
+        g.locked = [False] * 6
+        g.held = [False] * 6
+        seen = []
+        for _ in range(5):
+            g.cycle_face(1)
+            seen.append(sum(g.held))
+        self.assertEqual(seen, [1, 2, 3, 0, 1])
+        self.assertEqual(g.held, [True] + [False] * 5)  # left to right
+        g.toggle_face(1)   # plain 1: not all held -> hold all
+        self.assertEqual(sum(g.held), 3)
+        g.toggle_face(1)   # all held -> none
+        self.assertEqual(sum(g.held), 0)
+
+    def test_hold_all_toggles(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+        g.dice = [1, 2, 5, 3, 3, 4]
+        g.locked = [False] * 6
+        g.held = [False] * 6
+        g.hold_all()
+        self.assertEqual(g.held, [True, False, True, False, False, False])
+        g.hold_all()
+        self.assertEqual(g.held, [False] * 6)
+        g.toggle_face(1)   # partial selection -> A selects all again
+        g.hold_all()
+        self.assertEqual(g.held, [True, False, True, False, False, False])
+
+    def _play(self, g):
+        guard = 0
+        while not g.is_over:
+            guard += 1
+            self.assertLess(guard, 20000)
+            if g.phase == "ready":
+                g.roll()
+            elif g.phase == "zilch":
+                g.end_zilch_turn()
+            else:
+                if not any(g.held):
+                    g.hold_all()
+                if g.can_bank:
+                    g.bank()
+                else:
+                    g.roll()
+
+    def test_points_mode_single(self):
+        g = ZilchGame(["A"], min_entry=1000, end_mode="points", target=3000,
+                      rng=random.Random(2))
+        self._play(g)
+        self.assertGreaterEqual(g.player.score, 3000)
+        # Ended on the very turn the target was reached.
+        self.assertLess(sum(g.player.turns[:-1]), 3000)
+        self.assertEqual(g.rounds_played, len(g.player.turns))
+        self.assertEqual(g.goal_text, "3,000 pts")
+
+    def test_points_mode_everyone_gets_last_turn(self):
+        for seed in range(30):
+            g = ZilchGame(["A", "B", "C"], min_entry=0, end_mode="points",
+                          target=2000, rng=random.Random(seed))
+            self._play(g)
+            trig = g.final_trigger
+            self.assertIsNotNone(trig)
+            # The trigger player's turn count is the max; players after the
+            # trigger get the same number of turns, players before it too
+            # (they had their final turn in the next round).
+            n = len(g.players[trig].turns)
+            for i, p in enumerate(g.players):
+                self.assertEqual(len(p.turns), n + (1 if i < trig else 0), (seed, i))
+            self.assertGreaterEqual(max(p.score for p in g.players), 2000)
+
     def test_hot_dice(self):
         g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
         g.roll()
@@ -119,8 +210,33 @@ class DbTests(unittest.TestCase):
             self.assertEqual(len(rows), 3)
             self.assertTrue(db.row_matches(rows[0], db.RESULT_COLUMNS, "solo"))
             self.assertFalse(db.row_matches(rows[0], db.RESULT_COLUMNS, "zzz"))
+            self.assertEqual(rows[0]["goal"], "10 rounds")
             db.clear_stats(db_path=path)
             self.assertEqual(db.all_results(db_path=path), [])
+
+    def test_migrates_old_schema(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "old.db"
+            conn = sqlite3.connect(path)
+            conn.executescript("""
+                CREATE TABLE games (id INTEGER PRIMARY KEY AUTOINCREMENT, played_at TEXT NOT NULL,
+                    mode TEXT NOT NULL, rounds INTEGER NOT NULL, num_players INTEGER NOT NULL,
+                    min_entry INTEGER NOT NULL);
+                CREATE TABLE results (id INTEGER PRIMARY KEY AUTOINCREMENT, game_id INTEGER NOT NULL,
+                    name TEXT NOT NULL, score INTEGER NOT NULL, result TEXT NOT NULL,
+                    best_turn INTEGER NOT NULL DEFAULT 0, zilches INTEGER NOT NULL DEFAULT 0);
+                INSERT INTO games VALUES (1, '2026-01-01 10:00:00', 'Single', 10, 1, 1000);
+                INSERT INTO results VALUES (1, 1, 'Old', 4200, 'Solo', 900, 2);
+            """)
+            conn.commit()
+            conn.close()
+            db.init_db(path)
+            rows = db.all_results(db_path=path)
+            self.assertEqual(rows[0]["goal"], "10 rounds")
+            db.record_game("Single", 7, 1000, [{"name": "New", "score": 10050, "result": "Solo"}],
+                           db_path=path, goal="10,000 pts")
+            self.assertEqual(db.top_scores(1, db_path=path)[0]["goal"], "10,000 pts")
 
 
 if __name__ == "__main__":

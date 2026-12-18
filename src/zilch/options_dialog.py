@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QSpinBox, QVBoxLayout,
+    QButtonGroup, QCheckBox, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QPushButton, QRadioButton, QSpinBox, QVBoxLayout,
 )
 
 from . import config
@@ -21,15 +21,44 @@ class OptionsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
+        gameplay = QGroupBox("Gameplay")
+        gl = QVBoxLayout(gameplay)
+        self._auto_roll = QCheckBox("Auto-roll the next turn after banking")
+        self._auto_roll.setChecked(bool(self._settings.get("auto_roll_after_bank", True)))
+        gl.addWidget(self._auto_roll)
+        layout.addWidget(gameplay)
+
         rules = QGroupBox("Rules")
         rl = QFormLayout(rules)
         self._min_entry = QCheckBox("Need 1,000 points in one turn to get on the board")
         self._min_entry.setChecked(bool(self._settings.get("min_entry_enabled", True)))
         rl.addRow(self._min_entry)
+
+        end = QGridLayout()
+        self._by_rounds = QRadioButton("End after a number of rounds:")
+        self._by_points = QRadioButton("First to reach a points target:")
+        group = QButtonGroup(self)
+        group.addButton(self._by_rounds)
+        group.addButton(self._by_points)
         self._rounds = QSpinBox()
         self._rounds.setRange(config.MIN_ROUNDS, config.MAX_ROUNDS)
         self._rounds.setValue(config.rounds(self._settings))
-        rl.addRow("Number of rounds:", self._rounds)
+        self._rounds.setSuffix(" rounds")
+        self._target = QSpinBox()
+        self._target.setRange(config.MIN_TARGET, config.MAX_TARGET)
+        self._target.setSingleStep(config.TARGET_STEP)
+        self._target.setGroupSeparatorShown(True)
+        self._target.setValue(config.target_points(self._settings))
+        self._target.setSuffix(" pts")
+        end.addWidget(self._by_rounds, 0, 0)
+        end.addWidget(self._rounds, 0, 1)
+        end.addWidget(self._by_points, 1, 0)
+        end.addWidget(self._target, 1, 1)
+        rl.addRow(end)
+        (self._by_points if config.end_mode(self._settings) == "points"
+         else self._by_rounds).setChecked(True)
+        self._by_rounds.toggled.connect(self._sync_end_mode)
+        self._sync_end_mode()
         note = QLabel("Rule changes take effect in the next game.")
         note.setStyleSheet("color: #78909c; font-size: 11px;")
         rl.addRow(note)
@@ -55,9 +84,16 @@ class OptionsDialog(QDialog):
         btn_row.addWidget(save)
         layout.addLayout(btn_row)
 
+    def _sync_end_mode(self) -> None:
+        self._rounds.setEnabled(self._by_rounds.isChecked())
+        self._target.setEnabled(self._by_points.isChecked())
+
     def _save(self) -> None:
+        self._settings["auto_roll_after_bank"] = self._auto_roll.isChecked()
         self._settings["min_entry_enabled"] = self._min_entry.isChecked()
+        self._settings["end_mode"] = "points" if self._by_points.isChecked() else "rounds"
         self._settings["rounds"] = self._rounds.value()
+        self._settings["target_points"] = self._target.value()
         self._settings["player_name"] = self._name.text().strip()
         self.accept()
 

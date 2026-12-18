@@ -16,17 +16,38 @@ class OptionsDialog(wx.Dialog):
         self.result: dict | None = None
         outer = wx.BoxSizer(wx.VERTICAL)
 
+        gameplay_box = wx.StaticBoxSizer(wx.VERTICAL, self, "Gameplay")
+        self._auto_roll = wx.CheckBox(gameplay_box.GetStaticBox(),
+                                      label="Auto-roll the next turn after banking")
+        self._auto_roll.SetValue(bool(self._settings.get("auto_roll_after_bank", True)))
+        gameplay_box.Add(self._auto_roll, 0, wx.ALL, 6)
+        outer.Add(gameplay_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
+
         rules_box = wx.StaticBoxSizer(wx.VERTICAL, self, "Rules")
         rb = rules_box.GetStaticBox()
         self._min_entry = wx.CheckBox(rb, label="Need 1,000 points in one turn to get on the board")
         self._min_entry.SetValue(bool(self._settings.get("min_entry_enabled", True)))
         rules_box.Add(self._min_entry, 0, wx.ALL, 6)
-        row = wx.BoxSizer(wx.HORIZONTAL)
-        row.Add(wx.StaticText(rb, label="Number of rounds:"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        end = wx.FlexGridSizer(cols=2, vgap=6, hgap=8)
+        self._by_rounds = wx.RadioButton(rb, label="End after a number of rounds:", style=wx.RB_GROUP)
+        self._by_points = wx.RadioButton(rb, label="First to reach a points target:")
         self._rounds = wx.SpinCtrl(rb, min=config.MIN_ROUNDS, max=config.MAX_ROUNDS,
                                    initial=config.rounds(self._settings))
-        row.Add(self._rounds, 0)
-        rules_box.Add(row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        self._target = wx.SpinCtrl(rb, min=config.MIN_TARGET, max=config.MAX_TARGET,
+                                   initial=config.target_points(self._settings))
+        self._target.SetIncrement(config.TARGET_STEP)
+        end.Add(self._by_rounds, 0, wx.ALIGN_CENTER_VERTICAL)
+        end.Add(self._rounds, 0)
+        end.Add(self._by_points, 0, wx.ALIGN_CENTER_VERTICAL)
+        end.Add(self._target, 0)
+        rules_box.Add(end, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        if config.end_mode(self._settings) == "points":
+            self._by_points.SetValue(True)
+        else:
+            self._by_rounds.SetValue(True)
+        for rbtn in (self._by_rounds, self._by_points):
+            rbtn.Bind(wx.EVT_RADIOBUTTON, lambda e: self._sync_end_mode())
+        self._sync_end_mode()
         note = wx.StaticText(rb, label="Rule changes take effect in the next game.")
         note.SetForegroundColour(wx.Colour("#78909c"))
         rules_box.Add(note, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
@@ -54,9 +75,16 @@ class OptionsDialog(wx.Dialog):
         self.CentreOnParent()
         save.Bind(wx.EVT_BUTTON, self._on_save)
 
+    def _sync_end_mode(self) -> None:
+        self._rounds.Enable(self._by_rounds.GetValue())
+        self._target.Enable(self._by_points.GetValue())
+
     def _on_save(self, event: wx.CommandEvent) -> None:
+        self._settings["auto_roll_after_bank"] = self._auto_roll.GetValue()
         self._settings["min_entry_enabled"] = self._min_entry.GetValue()
+        self._settings["end_mode"] = "points" if self._by_points.GetValue() else "rounds"
         self._settings["rounds"] = self._rounds.GetValue()
+        self._settings["target_points"] = self._target.GetValue()
         self._settings["player_name"] = self._name.GetValue().strip()
         self.result = self._settings
         self.EndModal(wx.ID_OK)

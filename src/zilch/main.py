@@ -106,22 +106,15 @@ class ZilchWindow(QMainWindow):
         self.round_label.setStyleSheet("color: #37474f; font-weight: bold;")
         root.addWidget(self.round_label)
 
-        # Dice + key hints.
+        # Dice.
         dice_row = QHBoxLayout()
         dice_row.setSpacing(10)
         dice_row.addStretch()
         self.die_widgets: list[DieWidget] = []
         for i in range(NUM_DICE):
-            col = QVBoxLayout()
-            col.setSpacing(2)
             die = DieWidget()
             die.on_click = lambda idx=i: self._toggle_hold(idx)
-            hint = QLabel(str(i + 1))
-            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            hint.setStyleSheet("color: #90a4ae; font-size: 11px;")
-            col.addWidget(die)
-            col.addWidget(hint)
-            dice_row.addLayout(col)
+            dice_row.addWidget(die)
             self.die_widgets.append(die)
         dice_row.addStretch()
         root.addLayout(dice_row)
@@ -179,11 +172,7 @@ class ZilchWindow(QMainWindow):
     # -- game lifecycle -------------------------------------------------------------
     def _begin(self, names: list[str]) -> None:
         self._stop_animation()
-        self.game = ZilchGame(
-            names,
-            rounds=cfg_module.rounds(self._cfg),
-            min_entry=cfg_module.min_entry(self._cfg),
-        )
+        self.game = ZilchGame(names, **cfg_module.game_kwargs(self._cfg))
         self._recorded = False
         self._rebuild_player_cards()
         self._refresh()
@@ -277,12 +266,19 @@ class ZilchWindow(QMainWindow):
             event.accept()
             return
         key = event.key()
-        if key == Qt.Key.Key_Space:
+        ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        face = key - Qt.Key.Key_1 + 1 if Qt.Key.Key_1 <= key <= Qt.Key.Key_6 else None
+        if face is not None and ctrl:
+            self._toggle_face(face)      # Ctrl+N: all dice showing N
+        elif face is not None:
+            self._cycle_face(face)       # N: one more die showing N
+        elif ctrl:
+            super().keyPressEvent(event)
+            return
+        elif key == Qt.Key.Key_Space:
             self._on_space()
         elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._on_enter()
-        elif Qt.Key.Key_1 <= key <= Qt.Key.Key_6:
-            self._toggle_hold(key - Qt.Key.Key_1)
         elif key == Qt.Key.Key_A:
             self._hold_all()
         elif key == Qt.Key.Key_Question:
@@ -327,9 +323,20 @@ class ZilchWindow(QMainWindow):
         self._refresh()
         if self.game.is_over:
             self._handle_game_over()
+        elif self._cfg.get("auto_roll_after_bank", True):
+            game = self.game
+            QTimer.singleShot(400, lambda: self.game is game and self._roll())
 
     def _toggle_hold(self, index: int) -> None:
         if not self._animating and self.game.toggle_hold(index):
+            self._refresh()
+
+    def _cycle_face(self, face: int) -> None:
+        if not self._animating and self.game.cycle_face(face):
+            self._refresh()
+
+    def _toggle_face(self, face: int) -> None:
+        if not self._animating and self.game.toggle_face(face):
             self._refresh()
 
     def _hold_all(self) -> None:
@@ -351,7 +358,7 @@ class ZilchWindow(QMainWindow):
                 self._cfg["player_name"] = name
                 cfg_module.save(self._cfg)
                 self._solo_unnamed = False
-        db.record_game(g.mode, g.rounds, g.min_entry, g.results())
+        db.record_game(g.mode, g.rounds_played, g.min_entry, g.results(), goal=g.goal_text)
         self._recorded = True
         self._refresh()
 

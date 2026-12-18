@@ -93,17 +93,10 @@ class ZilchFrame(wx.Frame):
         dice_row = wx.BoxSizer(wx.HORIZONTAL)
         dice_row.AddStretchSpacer()
         self.die_widgets: list[DieWidget] = []
-        small = wx.Font(wx.FontInfo(max(7, self.panel.GetFont().GetPointSize() - 1)))
         for i in range(NUM_DICE):
-            col = wx.BoxSizer(wx.VERTICAL)
             die = DieWidget(self.panel)
             die.on_click = lambda idx=i: self._toggle_hold(idx)
-            hint = wx.StaticText(self.panel, label=str(i + 1))
-            hint.SetFont(small)
-            hint.SetForegroundColour(wx.Colour("#90a4ae"))
-            col.Add(die, 0)
-            col.Add(hint, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.TOP, 2)
-            dice_row.Add(col, 0, wx.LEFT | wx.RIGHT, 5)
+            dice_row.Add(die, 0, wx.LEFT | wx.RIGHT, 5)
             self.die_widgets.append(die)
         dice_row.AddStretchSpacer()
         root.Add(dice_row, 0, wx.EXPAND | wx.TOP, 10)
@@ -164,11 +157,7 @@ class ZilchFrame(wx.Frame):
     # -- game lifecycle ---------------------------------------------------------------
     def _begin(self, names: list[str]) -> None:
         self._stop_animation()
-        self.game = ZilchGame(
-            names,
-            rounds=cfg_module.rounds(self._cfg),
-            min_entry=cfg_module.min_entry(self._cfg),
-        )
+        self.game = ZilchGame(names, **cfg_module.game_kwargs(self._cfg))
         self._recorded = False
         self._rebuild_player_cards()
         self._refresh()
@@ -280,16 +269,17 @@ class ZilchFrame(wx.Frame):
             self._start_single()
         elif ctrl and key == ord("M"):
             self._start_multi()
+        elif (face := self._digit(key)) is not None:
+            if ctrl:
+                self._toggle_face(face)   # Ctrl+N: all dice showing N
+            else:
+                self._cycle_face(face)    # N: one more die showing N
         elif ctrl or event.AltDown():
             event.Skip()  # let Alt+G open the menu, etc.
         elif key == wx.WXK_SPACE:
             self._on_space()
         elif key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             self._on_enter()
-        elif ord("1") <= key <= ord("6"):
-            self._toggle_hold(key - ord("1"))
-        elif wx.WXK_NUMPAD1 <= key <= wx.WXK_NUMPAD6:
-            self._toggle_hold(key - wx.WXK_NUMPAD1)
         elif key == ord("A"):
             self._hold_all()
         elif key == ord("S"):
@@ -300,6 +290,15 @@ class ZilchFrame(wx.Frame):
             self._show_help()
         else:
             event.Skip()
+
+    @staticmethod
+    def _digit(key: int) -> int | None:
+        """Face 1-6 for a number-row or keypad digit key, else None."""
+        if ord("1") <= key <= ord("6"):
+            return key - ord("1") + 1
+        if wx.WXK_NUMPAD1 <= key <= wx.WXK_NUMPAD6:
+            return key - wx.WXK_NUMPAD1 + 1
+        return None
 
     # -- actions ------------------------------------------------------------------------------------
     def _on_space(self) -> None:
@@ -336,9 +335,20 @@ class ZilchFrame(wx.Frame):
         self._refresh()
         if self.game.is_over:
             self._handle_game_over()
+        elif self._cfg.get("auto_roll_after_bank", True):
+            game = self.game
+            wx.CallLater(400, lambda: self.game is game and self._roll())
 
     def _toggle_hold(self, index: int) -> None:
         if not self._animating and self.game.toggle_hold(index):
+            self._refresh()
+
+    def _cycle_face(self, face: int) -> None:
+        if not self._animating and self.game.cycle_face(face):
+            self._refresh()
+
+    def _toggle_face(self, face: int) -> None:
+        if not self._animating and self.game.toggle_face(face):
             self._refresh()
 
     def _hold_all(self) -> None:
@@ -363,7 +373,7 @@ class ZilchFrame(wx.Frame):
                 self._cfg["player_name"] = name
                 cfg_module.save(self._cfg)
                 self._solo_unnamed = False
-        db.record_game(g.mode, g.rounds, g.min_entry, g.results())
+        db.record_game(g.mode, g.rounds_played, g.min_entry, g.results(), goal=g.goal_text)
         self._recorded = True
         self._refresh()
         if len(g.players) > 1:

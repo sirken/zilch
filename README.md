@@ -57,7 +57,12 @@ on first use.
 Rules follow <https://officialgamerules.org/game-rules/zilch/>.
 
 1. Roll six dice (`Space`).
-2. Hold at least one scoring die (`1`–`6`, click a die, or `A` to hold every scoring die).
+2. Hold at least one scoring die:
+   - `1`–`6` holds one more die showing that number each time you press it. With three 1s,
+     `1` cycles through 1, 2, 3 held, and then back to none.
+   - `Ctrl`+`1`–`6` holds every die showing that number. Press it again to release them.
+   - `A` holds every scoring die. Press it again to release them all.
+   - You can also click a single die to hold or release it.
    Dice that can't score are dimmed.
 3. Either **roll** the remaining dice (`Space`), which sets the held dice aside, or **bank** your turn
    total (`Enter`).
@@ -67,7 +72,14 @@ Rules follow <https://officialgamerules.org/game-rules/zilch/>.
 6. **Getting on the board** (option, on by default): your first banked turn must be worth at least
    1,000 points.
 
-The game lasts a set number of rounds (10 by default), with one turn per player per round.
+The game ends in one of two ways, chosen in Options:
+
+- **Rounds** (default): after a set number of rounds (10 by default), with one turn per player per
+  round.
+- **Points**: as soon as a player banks enough to reach the target (10,000 by default). Every other
+  player then gets one last turn to beat that score. In single player the game ends when you reach
+  the target, and the stats record how many rounds it took.
+
 The highest score wins.
 
 ### Scoring
@@ -93,8 +105,9 @@ plus two 5s. The scoring panel highlights the combinations in your current selec
 
 | Key | Action |
 |-----|--------|
-| `1`–`6` | Hold / release a die |
-| `A` | Hold all scoring dice |
+| `1`–`6` | Hold one more die showing that number; cycles back to none |
+| `Ctrl`+`1`–`6` | Hold / release every die showing that number (e.g. `Ctrl+5` toggles all 5s) |
+| `A` | Hold all scoring dice / release all |
 | `Space` | Roll / next turn after a zilch / new game when over |
 | `Enter` | Bank / new game when over |
 | `Ctrl+N` | New single player game |
@@ -114,15 +127,18 @@ plus two 5s. The scoring panel highlights the combinations in your current selec
 
 | Option | Default |
 |---|---|
+| Auto-roll the next turn after banking | On |
 | Need 1,000 points in one turn to get on the board | On |
+| Game ends after a number of rounds **or** at a points target | Rounds |
 | Number of rounds | 10 |
+| Points target | 10,000 |
 | Player name | — |
 
 ## Stats
 
 - **Top 5 scores**
 - **Previous games**, newest first, with one row per player per game: date, player, score,
-  result, mode, rounds, best turn, zilches
+  result, mode, goal (e.g. "10 rounds" or "10,000 pts"), rounds played, best turn, zilches
 - A filter box that searches every column
 - Click any column header to sort
 

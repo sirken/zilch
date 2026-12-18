@@ -22,13 +22,17 @@ def data_dir() -> Path:
 
 
 DEFAULTS: dict = {
+    "auto_roll_after_bank": True,  # next turn rolls automatically after banking
     "min_entry_enabled": True,   # need 1,000 in one turn to get on the board
+    "end_mode": "rounds",        # "rounds" or "points"
     "rounds": 10,
+    "target_points": 10000,
     "player_name": "",
 }
 
 MIN_ENTRY_POINTS = 1000
 MIN_ROUNDS, MAX_ROUNDS = 1, 100
+MIN_TARGET, MAX_TARGET, TARGET_STEP = 1000, 100000, 500
 
 
 def _config_path() -> Path:
@@ -51,6 +55,28 @@ def save(cfg: dict) -> None:
 
 def min_entry(cfg: dict) -> int:
     return MIN_ENTRY_POINTS if cfg.get("min_entry_enabled", True) else 0
+
+
+def end_mode(cfg: dict) -> str:
+    return "points" if cfg.get("end_mode") == "points" else "rounds"
+
+
+def target_points(cfg: dict) -> int:
+    try:
+        n = int(cfg.get("target_points", 10000))
+    except (TypeError, ValueError):
+        n = 10000
+    return max(MIN_TARGET, min(MAX_TARGET, n))
+
+
+def game_kwargs(cfg: dict) -> dict:
+    """Keyword arguments for ZilchGame from the saved settings."""
+    return {
+        "rounds": rounds(cfg),
+        "min_entry": min_entry(cfg),
+        "end_mode": end_mode(cfg),
+        "target": target_points(cfg),
+    }
 
 
 def rounds(cfg: dict) -> int:

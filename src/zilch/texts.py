@@ -5,8 +5,9 @@ from __future__ import annotations
 from .scoring import COMBOS
 
 KEY_ROWS: list[tuple[str, str]] = [
-    ("1 – 6", "Hold / release a die"),
-    ("A", "Hold all scoring dice"),
+    ("1 – 6", "Hold one more die showing that number (cycles back to none)"),
+    ("Ctrl+1 – 6", "Hold / release every die showing that number"),
+    ("A", "Hold all scoring dice / release all"),
     ("Space", "Roll (sets the held dice aside) / next turn"),
     ("Enter", "Bank your points and end the turn"),
     ("Ctrl+N", "New single player game"),
@@ -25,7 +26,9 @@ RULES = (
     "keeping your turn total at risk.\n\n"
     "Getting on the board (option): your first banked turn must be worth at "
     "least 1,000 points.\n\n"
-    "The game lasts a set number of rounds (10 by default). Highest score wins."
+    "The game ends either after a set number of rounds (10 by default) or, "
+    "if chosen in Options, when a player reaches a points target (10,000 by "
+    "default) — everyone else then gets one last turn. Highest score wins."
 )
 
 SCORING_ROWS: list[tuple[str, str]] = [(label, value) for _, label, value in COMBOS]

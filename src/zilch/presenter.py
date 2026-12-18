@@ -59,10 +59,16 @@ def player_view(g: ZilchGame, p: Player) -> tuple[str, bool, bool]:
 
 def round_text(g: ZilchGame) -> str:
     if g.is_over:
-        return f"Game over after {g.rounds} rounds"
-    if len(g.players) > 1:
-        return f"Round {g.round} of {g.rounds}  —  {g.player.name}'s turn"
-    return f"Round {g.round} of {g.rounds}"
+        n = g.rounds_played
+        return f"Game over after {n} round{'s' if n != 1 else ''}"
+    multi = len(g.players) > 1
+    who = f"  —  {g.player.name}'s turn" if multi else ""
+    if g.end_mode == "points":
+        if g.final_turns:
+            leader = max(p.score for p in g.players)
+            return f"Final turn for {g.player.name}  —  score to beat: {leader:,}"
+        return f"Round {g.round}  —  first to {g.target:,}{who}"
+    return f"Round {g.round} of {g.rounds}{who}"
 
 
 def turn_text(g: ZilchGame) -> str:
@@ -106,7 +112,7 @@ def status(g: ZilchGame) -> tuple[str, str]:
     if sel is None:
         return "Every held die must score.", ERROR_FG
     if sel == 0:
-        return "Hold scoring dice (1–6, or A for all).", TEXT_FG
+        return "Hold scoring dice (press a number, click a die, or A for all).", TEXT_FG
     if g.needs_entry:
         return f"Need {g.min_entry:,} this turn to get on the board — keep rolling.", WARN_FG
     return "Roll the rest (Space) or bank (Enter).", TEXT_FG

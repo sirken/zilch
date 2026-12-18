@@ -7,7 +7,13 @@ Turn flow
   (``held``) and then either rolls the rest or banks.
 * ``zilch``  — the last roll had no scoring dice; the turn total is lost.
   The UI acknowledges it with :meth:`ZilchGame.end_zilch_turn`.
-* ``over``   — every player has played every round.
+* ``over``   — the game has ended.
+
+Ending the game
+---------------
+* ``end_mode="rounds"`` — after every player has played ``rounds`` turns.
+* ``end_mode="points"`` — once a player banks to ``target`` or more, every
+  other player gets one final turn; then the game ends (highest score wins).
 
 Dice set aside earlier in the turn are ``locked``; dice picked from the
 current roll are ``held``.  When all six dice have been set aside the player
@@ -40,13 +46,21 @@ class ZilchGame:
         rounds: int = 10,
         min_entry: int = 1000,
         rng: random.Random | None = None,
+        end_mode: str = "rounds",
+        target: int = 10000,
     ):
+        if end_mode not in ("rounds", "points"):
+            raise ValueError(f"bad end_mode {end_mode!r}")
         if not player_names:
             raise ValueError("need at least one player")
         self.rng = rng or random.Random()
         self.players = [Player(n) for n in player_names]
         self.rounds = rounds
         self.min_entry = min_entry
+        self.end_mode = end_mode
+        self.target = target
+        # Index of the player who first reached the target (points mode).
+        self.final_trigger: int | None = None
         self.current = 0
         self.round = 1
         self.phase = "ready"
@@ -60,6 +74,21 @@ class ZilchGame:
     @property
     def mode(self) -> str:
         return "Single" if len(self.players) == 1 else "Multi"
+
+    @property
+    def goal_text(self) -> str:
+        if self.end_mode == "points":
+            return f"{self.target:,} pts"
+        return f"{self.rounds} rounds"
+
+    @property
+    def final_turns(self) -> bool:
+        """Points mode: someone has hit the target and the others get a last turn."""
+        return self.final_trigger is not None and not self.is_over
+
+    @property
+    def rounds_played(self) -> int:
+        return self.round
 
     @property
     def player(self) -> Player:
@@ -158,14 +187,43 @@ class ZilchGame:
             return True
         return False
 
+    def toggle_face(self, face: int) -> bool:
+        """Toggle every available die showing ``face``.
+
+        If all of them are already held they're released; otherwise all are held.
+        """
+        idx = [i for i, ok in enumerate(self.available) if ok and self.dice[i] == face]
+        if not idx:
+            return False
+        hold = not all(self.held[i] for i in idx)
+        for i in idx:
+            self.held[i] = hold
+        return True
+
+    def cycle_face(self, face: int) -> bool:
+        """Hold one more available die showing ``face``.
+
+        Cycles 0 -> 1 -> 2 -> ... -> all -> 0. Dice are taken left to right.
+        """
+        idx = [i for i, ok in enumerate(self.available) if ok and self.dice[i] == face]
+        if not idx:
+            return False
+        count = (sum(self.held[i] for i in idx) + 1) % (len(idx) + 1)
+        for n, i in enumerate(idx):
+            self.held[i] = n < count
+        return True
+
     def hold_all(self) -> bool:
-        """Hold every hold-able die (the best-scoring selection); clear the rest."""
+        """Hold every hold-able die (the best-scoring selection), or, if that
+        selection is already held, release everything."""
         if self.phase != "rolled":
             return False
         hold = self.holdable
-        changed = hold != self.held
-        self.held = hold
-        return changed
+        if any(hold) and hold == self.held:
+            self.held = [False] * NUM_DICE
+        else:
+            self.held = hold
+        return True
 
     def roll(self) -> list[int]:
         """Set aside the selection (if any) and roll the free dice.
@@ -212,6 +270,14 @@ class ZilchGame:
         p.best_turn = max(p.best_turn, pts)
         p.turns.append(pts)
         self.message = f"{p.name} banked {pts:,} points."
+        if (
+            self.end_mode == "points"
+            and self.final_trigger is None
+            and p.score >= self.target
+        ):
+            self.final_trigger = self.current
+            if len(self.players) > 1:
+                self.message += f" {p.name} reached {self.target:,} — everyone else gets one last turn!"
         self._next_turn()
         return pts
 
@@ -238,12 +304,15 @@ class ZilchGame:
         self.turn_total = 0
         self.lost_total = 0
         self.hot_dice = False
-        self.current += 1
-        if self.current >= len(self.players):
-            self.current = 0
-            self.round += 1
-        if self.round > self.rounds:
-            self.round = self.rounds
-            self.phase = "over"
+        nxt = (self.current + 1) % len(self.players)
+        if self.end_mode == "points":
+            over = self.final_trigger is not None and nxt == self.final_trigger
         else:
-            self.phase = "ready"
+            over = nxt == 0 and self.round >= self.rounds
+        if over:
+            self.phase = "over"
+            return
+        self.current = nxt
+        if nxt == 0:
+            self.round += 1
+        self.phase = "ready"
