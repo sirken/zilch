@@ -18,7 +18,7 @@ from .scoring import COMBOS, NUM_DICE
 from .wx_options_dialog import OptionsDialog
 from .wx_players_dialog import PlayersDialog
 from .wx_stats_dialog import StatsDialog
-from .wx_widgets import ColorButton, ComboCell, DieWidget, PlayerCard
+from .wx_widgets import ColorButton, ComboCell, DieWidget, PlayerCard, ScoreChart
 
 BG = "#eef1f4"
 DEFAULT_SOLO_NAME = "Player"
@@ -83,7 +83,12 @@ class ZilchFrame(wx.Frame):
 
         self.players_row = wx.BoxSizer(wx.HORIZONTAL)
         self.player_cards: list[PlayerCard] = []
+        self._best: dict | None = None
+        self._high_scorers: set[int] = set()
         root.Add(self.players_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
+
+        self.score_chart = ScoreChart(self.panel)
+        root.Add(self.score_chart, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
 
         self.round_label = wx.StaticText(self.panel, style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
         self.round_label.SetFont(wx.Font(wx.FontInfo(self.round_label.GetFont().GetPointSize() + 2).Bold()))
@@ -170,6 +175,8 @@ class ZilchFrame(wx.Frame):
         self._stop_animation()
         self.game = game
         self._recorded = False
+        self._best = db.best_result(game.game_type)   # par line / high-score check
+        self._high_scorers: set[int] = set()
         self._rebuild_player_cards()
         self._refresh()
         self.Fit()
@@ -223,15 +230,16 @@ class ZilchFrame(wx.Frame):
             cell.set_active(key in active)
 
         for p, card in zip(g.players, self.player_cards):
-            note, current, winner = presenter.player_view(g, p)
+            note, current, winner = presenter.player_view(g, p, self._high_scorers)
             card.set_state(p.name, p.score, note, current, winner)
+        self.score_chart.set_rows(presenter.chart_rows(g, self._best))
 
         self.round_label.SetLabel(presenter.round_text(g))
         self.turn_label.SetLabel(presenter.turn_text(g))
         self.roll_button.set_label(presenter.roll_label(g))
         self.roll_button.set_enabled(not self._animating and presenter.roll_enabled(g))
         self.bank_button.set_enabled(not self._animating and g.can_bank)
-        text, color = presenter.status(g)
+        text, color = presenter.status(g, self._high_scorers)
         self.status_label.SetForegroundColour(wx.Colour(color))
         self.status_label.SetLabel(text)
         self.panel.Layout()
@@ -405,6 +413,10 @@ class ZilchFrame(wx.Frame):
                 self._cfg["player_name"] = name
                 cfg_module.save(self._cfg)
                 self._solo_unnamed = False
+        self._high_scorers = {
+            i for i, p in enumerate(g.players)
+            if db.beats(self._best, g.game_type, p.score, g.rounds_played)
+        }
         db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()

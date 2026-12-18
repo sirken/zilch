@@ -31,7 +31,7 @@ uv run zilch-wx           # wxPython UI
 ## Build (AppImage)
 
 ```bash
-./build.sh                # both  -> dist/Zilch-0.1.0-x86_64.AppImage, dist/Zilch-wx-0.1.0-x86_64.AppImage
+./build.sh                # both  -> dist/Zilch-0.2.0-x86_64.AppImage, dist/Zilch-wx-0.2.0-x86_64.AppImage
 ./build.sh qt             # Qt only
 ./build.sh wx             # wx only
 ```
@@ -99,6 +99,22 @@ The highest score wins.
 | Four of a kind + a pair | 500 |
 | Two triplets | 1,000 |
 | Straight 1–6 | 2,000 |
+
+Below the player boxes, a small bar chart shows everyone's score, with names on the left.
+The current player's unbanked turn total appears as a lighter segment. A full bar means:
+
+- **Points games:** the target.
+- **Rounds games, multiplayer:** the leader's score.
+- **Rounds games, single player:** your high score for that game type, or 1,000 per round if you
+  have no history yet.
+
+In single player, an amber **High score** row is your par. It shows where your best game of this
+type stood at the end of the turn you're playing, which is the score to match when you bank. It
+appears from the very first turn. Games recorded before version 0.2.0 have no turn-by-turn record,
+so for those the par grows evenly.
+
+Beat the previous best for a game type and you get a 🎉 **New high score!** message. That means
+the highest score for rounds games, or the fewest rounds for points games.
 
 When held dice can be scored several ways, the highest-scoring way is used. For example,
 `2-2-2-2-3-3` scores 500 as four of a kind plus a pair, and `1-1-1-1-5-5` scores 2,100 as four 1s

@@ -19,7 +19,7 @@ from .options_dialog import OptionsDialog
 from .players_dialog import PlayersDialog
 from .scoring import COMBOS, NUM_DICE
 from .stats_dialog import StatsDialog
-from .widgets import ComboCell, DieWidget, PlayerCard
+from .widgets import ComboCell, DieWidget, PlayerCard, ScoreChart
 
 DEFAULT_SOLO_NAME = "Player"
 
@@ -99,7 +99,12 @@ class ZilchWindow(QMainWindow):
         self.players_row = QHBoxLayout()
         self.players_row.setSpacing(8)
         self.player_cards: list[PlayerCard] = []
+        self._best: dict | None = None
+        self._high_scorers: set[int] = set()
         root.addLayout(self.players_row)
+
+        self.score_chart = ScoreChart()
+        root.addWidget(self.score_chart)
 
         self.round_label = QLabel()
         self.round_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -166,10 +171,10 @@ class ZilchWindow(QMainWindow):
 
     def _rebuild_player_cards(self) -> None:
         while self.players_row.count():
-            item = self.players_row.takeAt(0)
-            if item.widget():
-                item.widget().setParent(None)  # hide now; deleteLater is deferred
-                item.widget().deleteLater()
+            widget = self.players_row.takeAt(0).widget()
+            if widget is not None:
+                widget.setParent(None)  # hide now; deleteLater is deferred
+                widget.deleteLater()
         self.player_cards = []
         for _ in self.game.players:
             card = PlayerCard()
@@ -186,6 +191,8 @@ class ZilchWindow(QMainWindow):
         self._stop_animation()
         self.game = game
         self._recorded = False
+        self._best = db.best_result(game.game_type)   # par line / high-score check
+        self._high_scorers: set[int] = set()
         self._rebuild_player_cards()
         self._refresh()
 
@@ -235,15 +242,16 @@ class ZilchWindow(QMainWindow):
             cell.set_active(key in active)
 
         for p, card in zip(g.players, self.player_cards):
-            note, current, winner = presenter.player_view(g, p)
+            note, current, winner = presenter.player_view(g, p, self._high_scorers)
             card.set_state(p.name, p.score, note, current, winner)
+        self.score_chart.set_rows(presenter.chart_rows(g, self._best))
 
         self.round_label.setText(presenter.round_text(g))
         self.turn_label.setText(presenter.turn_text(g))
         self.roll_button.setText(presenter.roll_label(g))
         self.roll_button.setEnabled(not self._animating and presenter.roll_enabled(g))
         self.bank_button.setEnabled(not self._animating and g.can_bank)
-        self._set_status(*presenter.status(g))
+        self._set_status(*presenter.status(g, self._high_scorers))
         self._autosave()
 
     def _set_status(self, text: str, color: str) -> None:
@@ -391,6 +399,10 @@ class ZilchWindow(QMainWindow):
                 self._cfg["player_name"] = name
                 cfg_module.save(self._cfg)
                 self._solo_unnamed = False
+        self._high_scorers = {
+            i for i, p in enumerate(g.players)
+            if db.beats(self._best, g.game_type, p.score, g.rounds_played)
+        }
         db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()

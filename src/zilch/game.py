@@ -82,6 +82,11 @@ class ZilchGame:
         return f"{self.rounds} rounds"
 
     @property
+    def game_type(self) -> tuple[str, int]:
+        """(end_mode, rounds-or-target), matching db leaderboard game types."""
+        return ("points", self.target) if self.end_mode == "points" else ("rounds", self.rounds)
+
+    @property
     def final_turns(self) -> bool:
         """Points mode: someone has hit the target and the others get a last turn."""
         return self.final_trigger is not None and not self.is_over
@@ -176,6 +181,7 @@ class ZilchGame:
                     "result": result,
                     "best_turn": p.best_turn,
                     "zilches": p.zilches,
+                    "turns": list(p.turns),
                 }
             )
         return out

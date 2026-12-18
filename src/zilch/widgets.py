@@ -5,10 +5,14 @@ from __future__ import annotations
 from typing import Callable
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainter, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
-from .widgets_common import PIPS, die_colors
+from .widgets_common import (
+    BAR_FILL, BAR_HEIGHT, BAR_PAR, BAR_PENDING, BAR_TRACK, CHART_LABEL_FG, CHART_ROW_HEIGHT,
+    CHART_VALUE_SAMPLE,
+    PIPS, die_colors,
+)
 
 
 class DieWidget(QFrame):
@@ -67,6 +71,60 @@ class DieWidget(QFrame):
             cx = rect.left() + fx * rect.width()
             cy = rect.top() + fy * rect.height()
             p.drawEllipse(QRectF(cx - r, cy - r, r * 2, r * 2))
+
+
+class ScoreChart(QWidget):
+    """Horizontal bar chart: name | bar | score, one row per entry."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rows: list = []
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        font = self.font()
+        font.setPixelSize(12)
+        self.setFont(font)
+
+    def set_rows(self, rows: list) -> None:
+        self._rows = rows
+        self.setFixedHeight(max(1, len(rows)) * CHART_ROW_HEIGHT)
+        self.update()
+
+    def paintEvent(self, event):  # noqa: N802
+        if not self._rows:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        bold = QFont(self.font())
+        bold.setBold(True)
+        fm, bfm = QFontMetrics(self.font()), QFontMetrics(bold)
+        label_w = max(bfm.horizontalAdvance(r.label) for r in self._rows) + 10
+        value_w = max(bfm.horizontalAdvance(v) for v in
+                      [CHART_VALUE_SAMPLE] + [r.value for r in self._rows]) + 10
+        bar_x, bar_w = label_w, max(10, self.width() - label_w - value_w)
+        for i, row in enumerate(self._rows):
+            top = i * CHART_ROW_HEIGHT
+            text_rect = QRectF(0, top, label_w - 8, CHART_ROW_HEIGHT)
+            font = bold if row.kind != "player" else self.font()
+            p.setFont(font)
+            p.setPen(QColor(CHART_LABEL_FG[row.kind]))
+            p.drawText(text_rect, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, row.label)
+            p.drawText(QRectF(bar_x + bar_w + 8, top, value_w, CHART_ROW_HEIGHT),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, row.value)
+
+            y = top + (CHART_ROW_HEIGHT - BAR_HEIGHT) / 2
+            full = QRectF(bar_x, y, bar_w, BAR_HEIGHT)
+            r = BAR_HEIGHT / 2
+            fill = BAR_PAR if row.kind == "par" else BAR_FILL
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setClipping(False)
+            p.setBrush(QColor(BAR_TRACK))
+            p.drawRoundedRect(full, r, r)
+            for frac, color in ((row.banked + row.pending, BAR_PENDING), (row.banked, fill)):
+                if frac > 0:
+                    p.setClipRect(QRectF(bar_x, y, bar_w * frac, BAR_HEIGHT))
+                    p.setBrush(QColor(color))
+                    p.drawRoundedRect(full, r, r)
+            p.setClipping(False)
 
 
 class ComboCell(QFrame):

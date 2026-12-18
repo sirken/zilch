@@ -6,7 +6,11 @@ from typing import Callable
 
 import wx
 
-from .widgets_common import PIPS, die_colors
+from .widgets_common import (
+    BAR_FILL, BAR_HEIGHT, BAR_PAR, BAR_PENDING, BAR_TRACK, CHART_LABEL_FG, CHART_ROW_HEIGHT,
+    CHART_VALUE_SAMPLE,
+    PIPS, die_colors,
+)
 
 
 def _paint_bg(window: wx.Window) -> wx.AutoBufferedPaintDC:
@@ -69,6 +73,65 @@ class DieWidget(wx.Panel):
             cx = pad + fx * (w - 2 * pad)
             cy = pad + fy * (h - 2 * pad)
             gc.DrawEllipse(cx - r, cy - r, r * 2, r * 2)
+
+
+class ScoreChart(wx.Panel):
+    """Horizontal bar chart: name | bar | score, one row per entry."""
+
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent, style=wx.NO_BORDER)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self._rows: list = []
+        self._font = wx.Font(wx.FontInfo(max(7, self.GetFont().GetPointSize() - 1)))
+        self.Bind(wx.EVT_PAINT, self._on_paint)
+        self.Bind(wx.EVT_ERASE_BACKGROUND, lambda e: None)
+        self.Bind(wx.EVT_SIZE, lambda e: (self.Refresh(), e.Skip()))
+
+    def set_rows(self, rows: list) -> None:
+        self._rows = rows
+        h = max(1, len(rows)) * CHART_ROW_HEIGHT
+        if self.GetMinSize().height != h:
+            self.SetMinSize((-1, h))
+            self.GetParent().Layout()
+        self.Refresh()
+
+    def _on_paint(self, event: wx.PaintEvent) -> None:
+        dc = _paint_bg(self)
+        if not self._rows:
+            return
+        gc = wx.GraphicsContext.Create(dc)
+        bold = self._font.Bold()
+        w, _ = self.GetSize()
+
+        def text_w(text: str) -> float:
+            gc.SetFont(bold, wx.BLACK)
+            return gc.GetFullTextExtent(text)[0]
+
+        label_w = max(text_w(r.label) for r in self._rows) + 10
+        value_w = max(text_w(v) for v in [CHART_VALUE_SAMPLE] + [r.value for r in self._rows]) + 10
+        bar_x, bar_w = label_w, max(10, w - label_w - value_w)
+        for i, row in enumerate(self._rows):
+            top = i * CHART_ROW_HEIGHT
+            font = bold if row.kind != "player" else self._font
+            gc.SetFont(font, wx.Colour(CHART_LABEL_FG[row.kind]))
+            tw, th, _, _ = gc.GetFullTextExtent(row.label)
+            ty = top + (CHART_ROW_HEIGHT - th) / 2
+            gc.DrawText(row.label, label_w - 8 - tw, ty)
+            gc.DrawText(row.value, bar_x + bar_w + 8, ty)
+
+            y = top + (CHART_ROW_HEIGHT - BAR_HEIGHT) / 2
+            r = BAR_HEIGHT / 2
+            fill = BAR_PAR if row.kind == "par" else BAR_FILL
+            gc.SetPen(wx.TRANSPARENT_PEN)
+            gc.SetBrush(wx.Brush(wx.Colour(BAR_TRACK)))
+            gc.DrawRoundedRectangle(bar_x, y, bar_w, BAR_HEIGHT, r)
+            for frac, color in ((row.banked + row.pending, BAR_PENDING), (row.banked, fill)):
+                if frac > 0:
+                    gc.ResetClip()
+                    gc.Clip(bar_x, y, bar_w * frac, BAR_HEIGHT)
+                    gc.SetBrush(wx.Brush(wx.Colour(color)))
+                    gc.DrawRoundedRectangle(bar_x, y, bar_w, BAR_HEIGHT, r)
+            gc.ResetClip()
 
 
 class _Card(wx.Panel):

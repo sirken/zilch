@@ -271,6 +271,94 @@ class DbTests(unittest.TestCase):
             self.assertEqual(turns[0]["rank"], 1)
 
 
+class ChartTests(unittest.TestCase):
+    def test_multiplayer_rows_scale_to_leader(self):
+        from zilch import presenter
+        g = ZilchGame(["A", "B"], rounds=10, min_entry=0)
+        g.players[0].score, g.players[1].score = 4000, 2000
+        rows = presenter.chart_rows(g)
+        self.assertEqual([r.label for r in rows], ["A", "B"])       # no par row
+        self.assertEqual([r.banked for r in rows], [1.0, 0.5])
+        self.assertEqual(rows[0].kind, "current")
+
+    def test_points_scale_and_pending(self):
+        from zilch import presenter
+        g = ZilchGame(["A", "B"], end_mode="points", target=1000, min_entry=0,
+                      rng=random.Random(0))
+        g.players[0].score = 600
+        g.roll()
+        g.dice = [1, 1, 1, 2, 3, 4]
+        g.locked = [False] * 6
+        g.held = [True, True, True, False, False, False]   # 1,000 at risk
+        a, b = presenter.chart_rows(g)
+        self.assertAlmostEqual(a.banked, 0.6)
+        self.assertAlmostEqual(a.pending, 0.4)            # clipped to the bar
+        self.assertEqual(a.value, "600")   # no "+at risk" text (keeps bars steady)
+        self.assertEqual((b.banked, b.pending), (0.0, 0.0))
+
+    def test_single_player_par_row(self):
+        from zilch import presenter
+        g = ZilchGame(["A"], rounds=4, min_entry=0)
+        rows = presenter.chart_rows(g)                    # no history: no par row
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].banked, 0.0)
+        best = {"score": 4000, "rounds": 4, "turns": [500, 0, 1500, 2000]}
+        # Right from the first turn, par shows the record's total after turn 1.
+        self.assertEqual(presenter.par_points(g, best), 500)
+        g.player.turns, g.player.score = [300, 900], 1200   # playing turn 3
+        you, par = presenter.chart_rows(g, best)
+        self.assertEqual((par.label, par.kind, par.value), ("High score", "par", "2,000"))
+        self.assertAlmostEqual(you.banked, 1200 / 4000)   # scaled to the high score
+        self.assertAlmostEqual(par.banked, 2000 / 4000)
+        # Old record without turns: straight line (3 of 4 turns).
+        self.assertEqual(presenter.par_points(g, {"score": 4000, "rounds": 4, "turns": []}), 3000)
+        # Game over after all 4 turns: the record's final total.
+        g.player.turns = [300, 900, 0, 1000]
+        g.phase = "over"
+        self.assertEqual(presenter.par_points(g, best), 4000)
+
+
+class HighScoreTests(unittest.TestCase):
+    def test_beats(self):
+        best_rounds = {"score": 5000, "rounds": 10}
+        self.assertTrue(db.beats(best_rounds, ("rounds", 10), 5050, 10))
+        self.assertFalse(db.beats(best_rounds, ("rounds", 10), 5000, 10))
+        self.assertFalse(db.beats(None, ("rounds", 10), 99999, 10))   # nothing to beat yet
+        best_pts = {"score": 10100, "rounds": 12}
+        self.assertTrue(db.beats(best_pts, ("points", 10000), 10000, 11))
+        self.assertTrue(db.beats(best_pts, ("points", 10000), 10500, 12))
+        self.assertFalse(db.beats(best_pts, ("points", 10000), 10050, 12))
+        self.assertFalse(db.beats(best_pts, ("points", 10000), 9000, 5))  # didn't reach it
+
+    def test_best_result_keeps_turns(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.db"
+            db.init_db(path)
+            g = ZilchGame(["A"], rounds=3, min_entry=0, rng=random.Random(3))
+            while not g.is_over:
+                if g.phase == "ready":
+                    g.roll()
+                elif g.phase == "zilch":
+                    g.end_zilch_turn()
+                else:
+                    if not any(g.held):
+                        g.hold_all()
+                    g.bank() if g.can_bank else g.roll()
+            db.record_game(**g.record_info(), db_path=path)
+            best = db.best_result(("rounds", 3), db_path=path)
+            self.assertEqual(best["turns"], g.player.turns)
+            self.assertEqual(sum(best["turns"]), best["score"])
+
+    def test_status_text(self):
+        from zilch import presenter
+        g = ZilchGame(["A"], rounds=1, min_entry=0)
+        g.player.score = 900
+        g.phase = "over"
+        self.assertIn("New high score", presenter.status(g, {0})[0])
+        self.assertNotIn("New high score", presenter.status(g)[0])
+        self.assertEqual(presenter.player_view(g, g.player, {0})[0], presenter.HIGH_SCORE_TEXT)
+
+
 class ConfigTests(unittest.TestCase):
     def test_single_player_entry_rule_off_by_default(self):
         from zilch import config

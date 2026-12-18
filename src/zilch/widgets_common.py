@@ -2,6 +2,19 @@
 
 from __future__ import annotations
 
+# Score progress bar colours.
+BAR_TRACK = "#dfe4e8"
+BAR_FILL = "#2e7d32"
+BAR_PENDING = "#a5d6a7"
+BAR_PAR = "#ffb300"
+BAR_HEIGHT = 8
+CHART_ROW_HEIGHT = 18
+# Score column is at least this wide so bars don't shift as scores grow.
+CHART_VALUE_SAMPLE = "000,000"
+
+# Chart label colours by row kind.
+CHART_LABEL_FG = {"player": "#37474f", "current": "#1565c0", "par": "#8d6e63"}
+
 PIPS = {
     0: [],
     1: [(0.5, 0.5)],

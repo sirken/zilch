@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -94,7 +95,8 @@ def init_db(db_path: Path | None = None) -> None:
                 score     INTEGER NOT NULL,
                 result    TEXT    NOT NULL,
                 best_turn INTEGER NOT NULL DEFAULT 0,
-                zilches   INTEGER NOT NULL DEFAULT 0
+                zilches   INTEGER NOT NULL DEFAULT 0,
+                turns     TEXT    NOT NULL DEFAULT ''  -- JSON list of per-turn points
             );
             CREATE INDEX IF NOT EXISTS idx_results_score ON results(score DESC);
             """
@@ -104,6 +106,9 @@ def init_db(db_path: Path | None = None) -> None:
         if "goal" not in cols:
             conn.execute("ALTER TABLE games ADD COLUMN goal TEXT NOT NULL DEFAULT ''")
             conn.execute("UPDATE games SET goal = rounds || ' rounds'")
+        rcols = {r["name"] for r in conn.execute("PRAGMA table_info(results)")}
+        if "turns" not in rcols:
+            conn.execute("ALTER TABLE results ADD COLUMN turns TEXT NOT NULL DEFAULT ''")
         if "end_mode" not in cols:
             conn.execute(
                 "ALTER TABLE games ADD COLUMN end_mode TEXT NOT NULL DEFAULT 'rounds'"
@@ -144,11 +149,12 @@ def record_game(
         )
         game_id = cur.lastrowid
         conn.executemany(
-            "INSERT INTO results (game_id, name, score, result, best_turn, zilches) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO results (game_id, name, score, result, best_turn, zilches, turns) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             [
                 (game_id, p["name"], p["score"], p["result"],
-                 p.get("best_turn", 0), p.get("zilches", 0))
+                 p.get("best_turn", 0), p.get("zilches", 0),
+                 json.dumps(p["turns"]) if p.get("turns") is not None else "")
                 for p in players
             ],
         )
@@ -157,7 +163,7 @@ def record_game(
 
 _SELECT = (
     "SELECT g.played_at, r.name, r.score, r.result, g.mode, g.goal, g.rounds, "
-    "r.best_turn, r.zilches FROM results r JOIN games g ON g.id = r.game_id "
+    "r.best_turn, r.zilches, r.turns FROM results r JOIN games g ON g.id = r.game_id "
 )
 
 
@@ -197,6 +203,33 @@ def leaderboard(game_type: GameType, limit: int = 5, db_path: Path | None = None
                 (value, limit),
             ).fetchall()
     return _ranked(rows)
+
+
+def best_result(game_type: GameType, db_path: Path | None = None) -> dict | None:
+    """The #1 leaderboard entry for a game type, with ``turns`` decoded
+    (an empty list when the game predates per-turn records)."""
+    rows = leaderboard(game_type, limit=1, db_path=db_path)
+    if not rows:
+        return None
+    best = rows[0]
+    try:
+        best["turns"] = json.loads(best["turns"]) if best.get("turns") else []
+    except ValueError:
+        best["turns"] = []
+    return best
+
+
+def beats(best: dict | None, game_type: GameType, score: int, rounds: int) -> bool:
+    """True if a finished result beats ``best`` (the previous #1). Needs a
+    previous result: the first game of a type has nothing to beat."""
+    if best is None:
+        return False
+    end_mode, value = game_type
+    if end_mode == "points":
+        if score < value:
+            return False
+        return (rounds, -score) < (best["rounds"], -best["score"])
+    return score > best["score"]
 
 
 def top_turns(limit: int = 5, db_path: Path | None = None) -> list[dict]:
