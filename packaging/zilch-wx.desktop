@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Zilch (wx)
+Comment=Push-your-luck dice game
+Exec=zilch-wx
+Icon=zilch
+Categories=Game;BoardGame;
+Terminal=false

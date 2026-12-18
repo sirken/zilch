@@ -1,0 +1,419 @@
+"""Qt6 (PySide6) main window and entry point for Zilch."""
+
+from __future__ import annotations
+
+import random
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QAction, QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QApplication, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMainWindow,
+    QMessageBox, QPushButton, QVBoxLayout, QWidget,
+)
+
+from . import __version__, config as cfg_module, db, presenter, texts
+from .game import ZilchGame
+from .options_dialog import OptionsDialog
+from .players_dialog import PlayersDialog
+from .scoring import COMBOS, NUM_DICE
+from .stats_dialog import StatsDialog
+from .widgets import ComboCell, DieWidget, PlayerCard
+
+DEFAULT_SOLO_NAME = "Player"
+
+
+def _icon_path() -> Path:
+    return Path(__file__).parent / "resources" / "icon.svg"
+
+
+def _button_style(bg: str, hover: str, press: str) -> str:
+    return f"""
+        QPushButton {{
+            font-size: 14px; font-weight: bold; padding: 6px 22px;
+            background-color: {bg}; color: white; border: none; border-radius: 8px;
+        }}
+        QPushButton:hover   {{ background-color: {hover}; }}
+        QPushButton:pressed {{ background-color: {press}; }}
+        QPushButton:disabled {{ background-color: #90a4ae; }}
+    """
+
+
+class ZilchWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Zilch")
+        self.setWindowIcon(QIcon(str(_icon_path())))
+        self._cfg = cfg_module.load()
+        self.game: ZilchGame | None = None
+        self._solo_unnamed = False   # single player game started without a saved name
+        self._recorded = False
+
+        self._animating = False
+        self._anim_rolling: set[int] = set()
+        self._anim_final: list[int] = []
+        self._anim_timer = QTimer(self)
+        self._anim_timer.timeout.connect(self._on_anim_tick)
+
+        self._build_ui()
+        self._start_single()
+
+    # -- UI construction ---------------------------------------------------------
+    def _build_ui(self) -> None:
+        game_menu = self.menuBar().addMenu("Game")
+
+        def add(text, shortcut, slot):
+            act = QAction(text, self)
+            if shortcut:
+                act.setShortcut(QKeySequence(shortcut))
+            act.triggered.connect(slot)
+            game_menu.addAction(act)
+            return act
+
+        add("New Single Player Game", "Ctrl+N", self._start_single)
+        add("New Multiplayer Game…", "Ctrl+M", self._start_multi)
+        game_menu.addSeparator()
+        add("Options", "O", self._show_options)
+        add("Stats", "S", self._show_stats)
+        add("Help", "H", self._show_help)
+        game_menu.addSeparator()
+        add("Quit", "Ctrl+Q", self.close)
+
+        alt_g = QShortcut(QKeySequence("Alt+G"), self)
+
+        def _open_game_menu() -> None:
+            bar = self.menuBar()
+            rect = bar.actionGeometry(game_menu.menuAction())
+            game_menu.popup(bar.mapToGlobal(rect.bottomLeft()))
+
+        alt_g.activated.connect(_open_game_menu)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(16, 12, 16, 16)
+        root.setSpacing(10)
+
+        # Players.
+        self.players_row = QHBoxLayout()
+        self.players_row.setSpacing(8)
+        self.player_cards: list[PlayerCard] = []
+        root.addLayout(self.players_row)
+
+        self.round_label = QLabel()
+        self.round_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.round_label.setStyleSheet("color: #37474f; font-weight: bold;")
+        root.addWidget(self.round_label)
+
+        # Dice + key hints.
+        dice_row = QHBoxLayout()
+        dice_row.setSpacing(10)
+        dice_row.addStretch()
+        self.die_widgets: list[DieWidget] = []
+        for i in range(NUM_DICE):
+            col = QVBoxLayout()
+            col.setSpacing(2)
+            die = DieWidget()
+            die.on_click = lambda idx=i: self._toggle_hold(idx)
+            hint = QLabel(str(i + 1))
+            hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            hint.setStyleSheet("color: #90a4ae; font-size: 11px;")
+            col.addWidget(die)
+            col.addWidget(hint)
+            dice_row.addLayout(col)
+            self.die_widgets.append(die)
+        dice_row.addStretch()
+        root.addLayout(dice_row)
+
+        # Turn total + buttons.
+        action_row = QHBoxLayout()
+        self.turn_label = QLabel()
+        self.turn_label.setStyleSheet("font-size: 16px; font-weight: bold; color: #1a237e;")
+        action_row.addWidget(self.turn_label)
+        action_row.addStretch()
+        self.bank_button = QPushButton("Bank  (Enter)")
+        self.bank_button.setStyleSheet(_button_style("#1565c0", "#1976d2", "#0d47a1"))
+        self.bank_button.clicked.connect(self._bank)
+        self.roll_button = QPushButton("Roll  (Space)")
+        self.roll_button.setStyleSheet(_button_style("#2e7d32", "#388e3c", "#1b5e20"))
+        self.roll_button.clicked.connect(self._on_space)
+        for b in (self.bank_button, self.roll_button):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            action_row.addWidget(b)
+        root.addLayout(action_row)
+
+        self.status_label = QLabel()
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setMinimumHeight(28)
+        root.addWidget(self.status_label)
+
+        # Scoring reference.
+        header = QLabel("Scoring")
+        header.setStyleSheet("font-weight: bold; color: #37474f;")
+        root.addWidget(header)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        self.combo_cells: dict[str, ComboCell] = {}
+        half = (len(COMBOS) + 1) // 2
+        for i, (key, label, value) in enumerate(COMBOS):
+            cell = ComboCell(label, value)
+            grid.addWidget(cell, i % half, i // half)
+            self.combo_cells[key] = cell
+        root.addLayout(grid)
+
+        self.setMinimumWidth(560)
+
+    def _rebuild_player_cards(self) -> None:
+        while self.players_row.count():
+            item = self.players_row.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        self.player_cards = []
+        for _ in self.game.players:
+            card = PlayerCard()
+            self.players_row.addWidget(card)
+            self.player_cards.append(card)
+
+    # -- game lifecycle -------------------------------------------------------------
+    def _begin(self, names: list[str]) -> None:
+        self._stop_animation()
+        self.game = ZilchGame(
+            names,
+            rounds=cfg_module.rounds(self._cfg),
+            min_entry=cfg_module.min_entry(self._cfg),
+        )
+        self._recorded = False
+        self._rebuild_player_cards()
+        self._refresh()
+
+    def _start_single(self) -> None:
+        name = self._cfg.get("player_name", "").strip()
+        self._solo_unnamed = not name
+        self._begin([name or DEFAULT_SOLO_NAME])
+
+    def _start_multi(self) -> None:
+        dlg = PlayersDialog(self._cfg.get("player_name", ""), self)
+        if dlg.exec():
+            self._solo_unnamed = False
+            self._begin(dlg.names())
+
+    def _restart_same(self) -> None:
+        if self.game and len(self.game.players) > 1:
+            self._begin([p.name for p in self.game.players])
+        else:
+            self._start_single()
+
+    # -- rendering ------------------------------------------------------------------
+    def _refresh(self) -> None:
+        g = self.game
+        for i, (die, v) in enumerate(zip(self.die_widgets, presenter.die_views(g))):
+            if self._animating and i in self._anim_rolling:
+                continue
+            die.update_state(v.value, v.held, v.locked, v.zilched, v.dimmed)
+
+        active = presenter.active_combos(g)
+        for key, cell in self.combo_cells.items():
+            cell.set_active(key in active)
+
+        for p, card in zip(g.players, self.player_cards):
+            note, current, winner = presenter.player_view(g, p)
+            card.set_state(p.name, p.score, note, current, winner)
+
+        self.round_label.setText(presenter.round_text(g))
+        self.turn_label.setText(presenter.turn_text(g))
+        self.roll_button.setText(presenter.roll_label(g))
+        self.roll_button.setEnabled(not self._animating and presenter.roll_enabled(g))
+        self.bank_button.setEnabled(not self._animating and g.can_bank)
+        self._set_status(*presenter.status(g))
+
+    def _set_status(self, text: str, color: str) -> None:
+        self.status_label.setText(text)
+        self.status_label.setStyleSheet(f"font-size: 15px; font-weight: bold; color: {color};")
+
+    # -- roll animation ---------------------------------------------------------------
+    def _roll(self) -> None:
+        if self._animating or not self.game.can_roll:
+            return
+        rolled = self.game.roll()
+        if rolled:
+            self._start_roll_animation(rolled)
+
+    def _start_roll_animation(self, rolled: list[int]) -> None:
+        self._animating = True
+        self._anim_rolling = set(rolled)
+        self._anim_final = list(self.game.dice)
+        self._refresh()
+        for n, idx in enumerate(sorted(rolled)):
+            QTimer.singleShot((n + 1) * 90, lambda i=idx: self._settle_die(i))
+        QTimer.singleShot(len(rolled) * 90 + 30, self._on_roll_animation_complete)
+        self._anim_timer.start(40)
+
+    def _on_anim_tick(self) -> None:
+        for i in self._anim_rolling:
+            self.die_widgets[i].set_anim_value(random.randint(1, 6))
+
+    def _settle_die(self, idx: int) -> None:
+        if not self._animating:
+            return
+        self._anim_rolling.discard(idx)
+        self.die_widgets[idx].update_state(self._anim_final[idx])
+
+    def _on_roll_animation_complete(self) -> None:
+        if not self._animating:
+            return
+        self._stop_animation()
+        self._refresh()
+
+    def _stop_animation(self) -> None:
+        self._anim_timer.stop()
+        self._animating = False
+        self._anim_rolling = set()
+
+    # -- key handling ---------------------------------------------------------------------
+    def keyPressEvent(self, event):  # noqa: N802
+        if self._animating:
+            event.accept()
+            return
+        key = event.key()
+        if key == Qt.Key.Key_Space:
+            self._on_space()
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._on_enter()
+        elif Qt.Key.Key_1 <= key <= Qt.Key.Key_6:
+            self._toggle_hold(key - Qt.Key.Key_1)
+        elif key == Qt.Key.Key_A:
+            self._hold_all()
+        elif key == Qt.Key.Key_Question:
+            self._show_help()
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+
+    # -- actions ----------------------------------------------------------------------------
+    def _on_space(self) -> None:
+        if self._animating:
+            return
+        g = self.game
+        if g.is_over:
+            self._restart_same()
+        elif g.phase == "zilch":
+            g.end_zilch_turn()
+            if g.is_over:
+                self._refresh()
+                self._handle_game_over()
+            else:
+                self._roll()
+        else:
+            self._roll()
+
+    def _on_enter(self) -> None:
+        g = self.game
+        if g.is_over:
+            self._restart_same()
+        elif g.phase == "zilch":
+            g.end_zilch_turn()
+            self._refresh()
+            if g.is_over:
+                self._handle_game_over()
+        else:
+            self._bank()
+
+    def _bank(self) -> None:
+        if self._animating or self.game.bank() is None:
+            return
+        self._refresh()
+        if self.game.is_over:
+            self._handle_game_over()
+
+    def _toggle_hold(self, index: int) -> None:
+        if not self._animating and self.game.toggle_hold(index):
+            self._refresh()
+
+    def _hold_all(self) -> None:
+        if not self._animating and self.game.hold_all():
+            self._refresh()
+
+    def _handle_game_over(self) -> None:
+        if self._recorded:
+            return
+        g = self.game
+        if len(g.players) == 1 and self._solo_unnamed:
+            name, ok = QInputDialog.getText(
+                self, "Game Over",
+                f"Final score: {g.player.score:,}\n\nYour name:",
+            )
+            name = name.strip()
+            if ok and name:
+                g.player.name = name
+                self._cfg["player_name"] = name
+                cfg_module.save(self._cfg)
+                self._solo_unnamed = False
+        db.record_game(g.mode, g.rounds, g.min_entry, g.results())
+        self._recorded = True
+        self._refresh()
+
+        if len(g.players) > 1:
+            QMessageBox.information(self, "Game Over", presenter.standings_text(g))
+
+    # -- dialogs ----------------------------------------------------------------------------
+    def _show_options(self) -> None:
+        dlg = OptionsDialog(self._cfg, self)
+        if dlg.exec():
+            self._cfg = dlg.settings
+            cfg_module.save(self._cfg)
+            g = self.game
+            # Rename the solo player right away if a name was just set.
+            if g and len(g.players) == 1 and not self._recorded and self._cfg["player_name"]:
+                g.player.name = self._cfg["player_name"]
+                self._solo_unnamed = False
+                self._refresh()
+
+    def _show_stats(self) -> None:
+        StatsDialog(self).exec()
+
+    def _show_help(self) -> None:
+        def k(text: str) -> str:
+            return (
+                '<span style="background:#e8e8e8;border:1px solid #999;'
+                f'font-family:monospace;">&nbsp;{text}&nbsp;</span>'
+            )
+
+        keys = "".join(
+            f"<tr><td>{k(key)}</td><td>&nbsp;&nbsp;{desc}</td></tr>"
+            for key, desc in texts.KEY_ROWS
+        )
+        scoring = "".join(
+            f"<tr><td>{label}</td><td align='right'>&nbsp;&nbsp;<b>{value}</b></td></tr>"
+            for label, value in texts.SCORING_ROWS
+        )
+        rules = texts.RULES.replace("\n\n", "<br><br>")
+        html = (
+            f"<h3>Zilch {__version__}</h3>"
+            f"<p>{rules}</p>"
+            f"<b>Scoring</b><table cellspacing='3'>{scoring}</table><br>"
+            f"<b>Keyboard</b><table cellspacing='4'>{keys}</table>"
+        )
+        dlg = QMessageBox(self)
+        dlg.setWindowTitle("How to Play")
+        dlg.setTextFormat(Qt.TextFormat.RichText)
+        dlg.setText(html)
+        dlg.exec()
+
+
+def main() -> int:
+    db.init_db()
+    app = QApplication(sys.argv)
+    app.setApplicationName("Zilch")
+    app.setApplicationVersion(__version__)
+    app.setDesktopFileName("zilch")
+    app.setWindowIcon(QIcon(str(_icon_path())))
+    window = ZilchWindow()
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

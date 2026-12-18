@@ -1,0 +1,149 @@
+# Zilch
+
+The classic push-your-luck dice game, written in Python with SQLite stats.
+It's a sibling of [Loaded Dice](https://github.com/sirken/loaded-dice) with the same look and
+keyboard-first controls.
+
+Two interchangeable frontends share the same game logic:
+
+- **Qt6 (PySide6)**: the primary UI.
+- **wxPython**: native GTK look on Linux.
+
+![Qt screenshot](screenshots/zilch-qt.png)
+
+---
+
+## Setup
+
+```bash
+uv sync --all-extras      # both frontends + PyInstaller
+uv sync --extra qt        # Qt only
+uv sync --extra wx        # wx only
+```
+
+## Run (development)
+
+```bash
+uv run zilch              # Qt UI
+uv run zilch-wx           # wxPython UI
+```
+
+## Build (AppImage)
+
+```bash
+./build.sh                # both  -> dist/Zilch-0.1.0-x86_64.AppImage, dist/Zilch-wx-0.1.0-x86_64.AppImage
+./build.sh qt             # Qt only
+./build.sh wx             # wx only
+```
+
+`build.sh` runs PyInstaller (one-dir bundles in `dist/zilch-qt/`, `dist/zilch-wx/`) and then
+packages each bundle into an AppImage with `appimagetool`. That tool is downloaded into `tools/`
+on first use.
+
+### Data files
+
+| Platform | Location |
+|----------|----------|
+| Linux    | `~/.local/share/zilch/` |
+| macOS    | `~/Library/Application Support/zilch/` |
+| Windows  | `%APPDATA%\zilch\` |
+
+`zilch.db` (SQLite game history) and `config.json` (options).
+
+---
+
+## How to Play
+
+Rules follow <https://officialgamerules.org/game-rules/zilch/>.
+
+1. Roll six dice (`Space`).
+2. Hold at least one scoring die (`1`–`6`, click a die, or `A` to hold every scoring die).
+   Dice that can't score are dimmed.
+3. Either **roll** the remaining dice (`Space`), which sets the held dice aside, or **bank** your turn
+   total (`Enter`).
+4. **Zilch:** if a roll has no scoring dice, you lose everything earned that turn.
+5. **Hot dice:** if all six dice have been set aside, you roll all six again and keep building the
+   turn total.
+6. **Getting on the board** (option, on by default): your first banked turn must be worth at least
+   1,000 points.
+
+The game lasts a set number of rounds (10 by default), with one turn per player per round.
+The highest score wins.
+
+### Scoring
+
+| Combination | Points |
+|---|---|
+| Single 1 | 100 |
+| Single 5 | 50 |
+| Three of a kind | face × 100 (three 1s = 1,000) |
+| Four of a kind | 2 × three of a kind |
+| Five of a kind | 2 × four of a kind |
+| Six of a kind | 2 × five of a kind |
+| Three pairs | 500 |
+| Four of a kind + a pair | 500 |
+| Two triplets | 1,000 |
+| Straight 1–6 | 2,000 |
+
+When held dice can be scored several ways, the highest-scoring way is used. For example,
+`2-2-2-2-3-3` scores 500 as four of a kind plus a pair, and `1-1-1-1-5-5` scores 2,100 as four 1s
+plus two 5s. The scoring panel highlights the combinations in your current selection.
+
+### Keyboard
+
+| Key | Action |
+|-----|--------|
+| `1`–`6` | Hold / release a die |
+| `A` | Hold all scoring dice |
+| `Space` | Roll / next turn after a zilch / new game when over |
+| `Enter` | Bank / new game when over |
+| `Ctrl+N` | New single player game |
+| `Ctrl+M` | New multiplayer game |
+| `O` | Options |
+| `S` | Stats |
+| `H` | Help |
+
+## Modes
+
+- **Single player** (default): uses the name from Options. If no name is set, you're asked for it
+  when the game ends, and it's saved.
+- **Multiplayer** (2–6 players, `Ctrl+M`): you're asked for player names, and Player 1 is
+  pre-filled from Options.
+
+## Options
+
+| Option | Default |
+|---|---|
+| Need 1,000 points in one turn to get on the board | On |
+| Number of rounds | 10 |
+| Player name | — |
+
+## Stats
+
+- **Top 5 scores**
+- **Previous games**, newest first, with one row per player per game: date, player, score,
+  result, mode, rounds, best turn, zilches
+- A filter box that searches every column
+- Click any column header to sort
+
+---
+
+## Project Structure
+
+```
+src/zilch/
+  scoring.py         Pure scoring (best partition, hold-all, zilch detection)
+  game.py            Game state: turns, rounds, players, banking, hot dice
+  presenter.py       Toolkit-neutral display text/state used by both UIs
+  config.py          JSON settings
+  db.py              SQLite game history
+  texts.py           Help / rules text
+  widgets_common.py  Die pip layout + colours
+
+  main.py, widgets.py, options_dialog.py, players_dialog.py, stats_dialog.py     Qt
+  wx_main.py, wx_widgets.py, wx_options_dialog.py, wx_players_dialog.py,
+  wx_stats_dialog.py                                                            wxPython
+
+tests/test_rules.py   python -m unittest discover -s tests
+build.sh              PyInstaller + AppImage
+```
