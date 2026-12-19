@@ -33,7 +33,7 @@ uv run zilch-wx           # wxPython UI
 ## Build (AppImage)
 
 ```bash
-./build.sh                # both  -> dist/Zilch-0.2.0-x86_64.AppImage, dist/Zilch-wx-0.2.0-x86_64.AppImage
+./build.sh                # both  -> dist/Zilch-0.3.0-x86_64.AppImage, dist/Zilch-wx-0.3.0-x86_64.AppImage
 ./build.sh qt             # Qt only
 ./build.sh wx             # wx only
 ```
