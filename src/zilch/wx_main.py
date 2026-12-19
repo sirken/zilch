@@ -167,9 +167,17 @@ class ZilchFrame(wx.Frame):
 
     # -- game lifecycle ---------------------------------------------------------------
     def _begin(self, names: list[str], min_entry_on: bool) -> None:
+        self._abandon_current()
         self._set_game(ZilchGame(names, **cfg_module.game_kwargs(self._cfg, min_entry_on)))
         if self._cfg.get("auto_roll_new_game", True):
             self._auto_roll_soon()
+
+    def _abandon_current(self) -> None:
+        """Record the game being replaced as abandoned, if it got anywhere."""
+        g = self.game
+        if g is not None and not g.is_over and not self._recorded and g.has_progress:
+            db.record_game(**g.record_info(abandoned=True))
+            self._recorded = True
 
     def _set_game(self, game: ZilchGame) -> None:
         self._stop_animation()
@@ -208,6 +216,7 @@ class ZilchFrame(wx.Frame):
         dlg.Destroy()
         if ok:
             self._solo_unnamed = False
+            db.add_players(names)
             self._begin(names, min_entry_on)
 
     def _restart_same(self) -> None:
@@ -286,6 +295,7 @@ class ZilchFrame(wx.Frame):
             only_option=self._cfg.get("auto_select_single", True),
             ones_and_fives=cfg_module.ones_fives_mode(self._cfg),
             all_valid=self._cfg.get("auto_select_all_valid", True),
+            triples=self._cfg.get("auto_select_triples", True),
         )
         self._refresh()
 

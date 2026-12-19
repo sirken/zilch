@@ -162,12 +162,19 @@ class ZilchGame:
         top = max(p.score for p in self.players)
         return [p for p in self.players if p.score == top]
 
-    def results(self) -> list[dict]:
+    @property
+    def has_progress(self) -> bool:
+        """True once anyone has finished a turn (worth recording if abandoned)."""
+        return any(p.turns for p in self.players)
+
+    def results(self, abandoned: bool = False) -> list[dict]:
         """Per-player result rows for the stats database."""
         winners = self.winners()
         out = []
         for p in self.players:
-            if len(self.players) == 1:
+            if abandoned:
+                result = "Abandoned"
+            elif len(self.players) == 1:
                 result = "Solo"
             elif p in winners:
                 result = "Tied" if len(winners) > 1 else "Won"
@@ -224,6 +231,7 @@ class ZilchGame:
         only_option: bool = True,
         ones_and_fives: str = "none",
         all_valid: bool = False,
+        triples: bool = False,
     ) -> bool:
         """After a roll, pre-select dice. Does nothing if the player has
         already held something.
@@ -232,8 +240,10 @@ class ZilchGame:
         (see :func:`scoring.only_option_hold`).
         ``ones_and_fives``: also hold 1s/5s: "all", "single" (one 1, else one
         5) or "none" (see :func:`scoring.ones_and_fives_hold`).
+        ``triples``: hold every number rolled three or more times, even when
+        other scoring dice are present.
         ``all_valid``: if every rolled die can be held together, hold them all
-        (takes priority over the other two).
+        (takes priority over the others).
         """
         if self.phase != "rolled" or any(self.held):
             return False
@@ -245,6 +255,9 @@ class ZilchGame:
         hold = [False] * NUM_DICE
         if only_option:
             hold = scoring.only_option_hold(self.dice, self.available) or hold
+        if triples:
+            extra = scoring.triples_hold(self.dice, self.available)
+            hold = [a or b for a, b in zip(hold, extra)]
         if ones_and_fives != "none":
             extra = scoring.ones_and_fives_hold(self.dice, self.available, ones_and_fives)
             hold = [a or b for a, b in zip(hold, extra)]
@@ -358,13 +371,17 @@ class ZilchGame:
                 raise ValueError("corrupt saved game")
         return g
 
-    def record_info(self) -> dict:
-        """Keyword arguments for :func:`zilch.db.record_game`."""
+    def record_info(self, abandoned: bool = False) -> dict:
+        """Keyword arguments for :func:`zilch.db.record_game`. ``abandoned``
+        records a game that was quit before it ended."""
         return {
             "mode": self.mode,
-            "rounds": self.rounds_played,
+            # An abandoned game counts the rounds anyone actually played.
+            "rounds": (max(len(p.turns) for p in self.players) if abandoned
+                       else self.rounds_played),
             "min_entry": self.min_entry,
-            "players": self.results(),
+            "players": self.results(abandoned),
+            "status": "abandoned" if abandoned else "finished",
             "goal": self.goal_text,
             "end_mode": self.end_mode,
             "target": self.target if self.end_mode == "points" else 0,

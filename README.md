@@ -151,6 +151,12 @@ plus two 5s. The scoring panel highlights the combinations in your current selec
   when the game ends, and it's saved.
 - **Multiplayer** (2–6 players, `Ctrl+M`): you're asked for player names, and Player 1 is
   pre-filled from Options. The same screen has the 1,000-point rule, checked by default.
+  Each name box is a drop-down of everyone who has played before (most recent first), or you can
+  type a new name, which is added to the list. **Manage Players…** deletes names from the list;
+  their past games stay in the stats.
+
+Starting a new game before the current one ends records it as **Abandoned** (if at least one
+turn was played). Quitting doesn't: the game is saved and resumed next time.
 
 New games roll automatically (Options → "Auto-roll when starting a new game"). That includes
 `Ctrl+N`, `Ctrl+M`, the Game menu, `Space`/`Enter` after a game finishes, and the first game at
@@ -164,6 +170,7 @@ launch. A resumed game never rolls by itself.
 | Auto-roll when starting a new game | On |
 | Auto-select all dice when all are valid | On |
 | Auto-select dice when only one option exists | On |
+| Auto-select triples and above (e.g. 5 5 5 1 holds the three 5s) | On |
 | 1s and 5s: auto-select all / a single 1 or 5 / none | None |
 | 1,000 points required in one turn to get on the board (single player) | Off |
 | Game ends after a number of rounds **or** at a points target | Rounds |
@@ -175,12 +182,16 @@ launch. A resumed game never rolls by itself.
 
 Scores are only comparable between games of the same kind, so the leaderboard is per game type.
 
+- **Overall stats**, one row per player: games played, won, win % (of multiplayer games),
+  abandoned, high score, best turn, average score, total points, zilches, and last played.
+  Abandoned games count toward games played, abandoned, and zilches only.
 - **Top 5 for [game type]**: pick any type you've played, such as "10 rounds" or "First to 10,000".
   It defaults to your current settings.
   - Rounds games rank by **highest score**.
   - Points games rank by **fewest rounds** to reach the target, with ties going to the higher
     score. Players who didn't reach the target aren't ranked.
 - **Top 5 turns**: the highest points banked in a single turn, across all games.
+  These two tables sit side by side. Neither counts abandoned games.
 - **Previous games**, newest first, with one row per player per game: date, player, score,
   result, mode, goal (e.g. "10 rounds" or "10,000 pts"), rounds played, best turn, zilches
 - A filter box that searches every column
@@ -196,7 +207,7 @@ src/zilch/
   game.py            Game state: turns, rounds, players, banking, hot dice
   presenter.py       Toolkit-neutral display text/state used by both UIs
   config.py          JSON settings
-  db.py              SQLite game history, leaderboards
+  db.py              SQLite game history, leaderboards, player stats, player list
   savegame.py        Save / resume the game in progress
   texts.py           Help / rules text
   widgets_common.py  Die pip layout + colours

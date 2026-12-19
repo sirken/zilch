@@ -24,6 +24,7 @@ def data_dir() -> Path:
 DEFAULTS: dict = {
     "auto_select_all_valid": True,  # hold every rolled die when they all score together
     "auto_select_single": True,    # hold the dice when a roll has only one scoring choice
+    "auto_select_triples": True,   # hold any number rolled 3+ times, even with other dice
     "auto_select_ones_fives": "none",  # "all", "single" (one 1, else one 5) or "none"
     "auto_roll_new_game": True,    # roll automatically when a new game starts
     "auto_roll_after_bank": True,  # next turn rolls automatically after banking

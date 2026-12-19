@@ -35,6 +35,9 @@ class OptionsDialog(QDialog):
         self._auto_select = QCheckBox("Auto-select dice when only one option exists")
         self._auto_select.setChecked(bool(self._settings.get("auto_select_single", True)))
         gl.addWidget(self._auto_select)
+        self._auto_triples = QCheckBox("Auto-select triples and above")
+        self._auto_triples.setChecked(bool(self._settings.get("auto_select_triples", True)))
+        gl.addWidget(self._auto_triples)
         # 1s and 5s: one choice of three.
         self._ones_fives_group = QButtonGroup(self)
         self._ones_fives: dict[str, QRadioButton] = {}
@@ -116,6 +119,7 @@ class OptionsDialog(QDialog):
         self._settings["auto_roll_new_game"] = self._auto_roll_new.isChecked()
         self._settings["auto_select_single"] = self._auto_select.isChecked()
         self._settings["auto_select_all_valid"] = self._auto_all_valid.isChecked()
+        self._settings["auto_select_triples"] = self._auto_triples.isChecked()
         self._settings["auto_select_ones_fives"] = next(
             mode for mode, rb in self._ones_fives.items() if rb.isChecked()
         )

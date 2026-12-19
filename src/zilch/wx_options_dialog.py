@@ -33,6 +33,10 @@ class OptionsDialog(wx.Dialog):
                                         label="Auto-select dice when only one option exists")
         self._auto_select.SetValue(bool(self._settings.get("auto_select_single", True)))
         gameplay_box.Add(self._auto_select, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        self._auto_triples = wx.CheckBox(gameplay_box.GetStaticBox(),
+                                         label="Auto-select triples and above")
+        self._auto_triples.SetValue(bool(self._settings.get("auto_select_triples", True)))
+        gameplay_box.Add(self._auto_triples, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
         # 1s and 5s: one choice of three.
         self._ones_fives: dict[str, wx.RadioButton] = {}
         current = config.ones_fives_mode(self._settings)
@@ -109,6 +113,7 @@ class OptionsDialog(wx.Dialog):
         self._settings["auto_roll_new_game"] = self._auto_roll_new.GetValue()
         self._settings["auto_select_single"] = self._auto_select.GetValue()
         self._settings["auto_select_all_valid"] = self._auto_all_valid.GetValue()
+        self._settings["auto_select_triples"] = self._auto_triples.GetValue()
         self._settings["auto_select_ones_fives"] = next(
             mode for mode, rb in self._ones_fives.items() if rb.GetValue()
         )

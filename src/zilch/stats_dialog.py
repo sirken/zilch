@@ -1,4 +1,4 @@
-"""Qt stats dialog: top scores and a filterable, sortable game history."""
+"""Qt stats dialog: per-player totals, top scores and a filterable game history."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ class _Item(QTableWidgetItem):
         return a < b
 
 
-def _make_table(columns) -> QTableWidget:
+def _make_table(columns, stretch_name: bool = True) -> QTableWidget:
     t = QTableWidget(0, len(columns))
     t.setHorizontalHeaderLabels([h for _, h, _ in columns])
     t.verticalHeader().setVisible(False)
@@ -33,6 +33,9 @@ def _make_table(columns) -> QTableWidget:
     t.setSortingEnabled(True)
     hdr = t.horizontalHeader()
     hdr.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    if not stretch_name:  # wide tables: keep names whole, pad the last column
+        hdr.setStretchLastSection(True)
+        return t
     for i, (key, _, _) in enumerate(columns):
         if key == "name":
             hdr.setSectionResizeMode(i, QHeaderView.ResizeMode.Stretch)
@@ -45,7 +48,7 @@ def _fill(table: QTableWidget, columns, rows: list[dict]) -> None:
     for r, row in enumerate(rows):
         for c, (key, _, numeric) in enumerate(columns):
             value = row.get(key, "")
-            item = _Item(f"{value:,}" if numeric and key not in ("rank", "rounds") else str(value))
+            item = _Item(db.cell_text(key, value))
             item.setData(_SORT_ROLE, value)
             if numeric:
                 item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -57,7 +60,7 @@ class StatsDialog(QDialog):
     def __init__(self, default_type: db.GameType | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Stats")
-        self.resize(760, 820)
+        self.resize(940, 860)
         self._default_type = default_type
         layout = QVBoxLayout(self)
 
@@ -70,23 +73,38 @@ class StatsDialog(QDialog):
             return (t.horizontalHeader().sizeHint().height()
                     + 5 * t.verticalHeader().defaultSectionSize() + 4)
 
-        # Leaderboard for one kind of game.
+        # Row 1: totals for every player.
+        layout.addWidget(heading("Overall Stats"))
+        self.players_table = _make_table(db.PLAYER_COLUMNS, stretch_name=False)
+        self.players_table.setFixedHeight(five_row_height(self.players_table))
+        layout.addWidget(self.players_table)
+
+        # Row 2: leaderboard for one kind of game, beside the best turns.
+        boards = QHBoxLayout()
+        left = QVBoxLayout()
         top_row = QHBoxLayout()
         top_row.addWidget(heading("Top 5 for"))
         self.type_combo = QComboBox()
-        self.type_combo.setMinimumWidth(260)
         self.type_combo.currentIndexChanged.connect(self._load_leaderboard)
-        top_row.addWidget(self.type_combo)
-        top_row.addStretch()
-        layout.addLayout(top_row)
+        top_row.addWidget(self.type_combo, 1)
+        left.addLayout(top_row)
         self.top_table = _make_table(db.TOP_COLUMNS)
         self.top_table.setFixedHeight(five_row_height(self.top_table))
-        layout.addWidget(self.top_table)
+        left.addWidget(self.top_table)
+        boards.addLayout(left, 1)
 
-        layout.addWidget(heading("Top 5 Turns"))
+        right = QVBoxLayout()
+        turns_heading = heading("Top 5 Turns")
+        # Line the table up with the leaderboard (whose heading row has a combo).
+        turns_heading.setMinimumHeight(self.type_combo.sizeHint().height())
+        right.addWidget(turns_heading)
         self.turns_table = _make_table(db.TURN_COLUMNS)
         self.turns_table.setFixedHeight(five_row_height(self.turns_table))
-        layout.addWidget(self.turns_table)
+        right.addWidget(self.turns_table)
+        boards.addLayout(right, 1)
+        layout.addLayout(boards)
+
+        # Row 3: every result.
 
         hist_row = QHBoxLayout()
         hist_row.addWidget(heading("Previous Games"))
@@ -133,6 +151,9 @@ class StatsDialog(QDialog):
             self.type_combo.setCurrentIndex(types.index(self._default_type))
         self.type_combo.blockSignals(False)
         self._load_leaderboard()
+
+        _fill(self.players_table, db.PLAYER_COLUMNS, db.player_stats())
+        self.players_table.sortItems(1, Qt.SortOrder.DescendingOrder)  # most games first
 
         _fill(self.turns_table, db.TURN_COLUMNS, db.top_turns(5))
         self.turns_table.sortItems(0, Qt.SortOrder.AscendingOrder)

@@ -153,6 +153,23 @@ class OnlyOptionTests(unittest.TestCase):
                              ones_and_fives="single"), [1])
         self.assertEqual(g.held, [True] + [False] * 5)
 
+    def test_triples_option(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+
+        def run(dice, **kw):
+            g.dice, g.locked, g.held = dice, [False] * 6, [False] * 6
+            g.auto_select(**kw)
+            return [d for d, h in zip(g.dice, g.held) if h]
+
+        self.assertEqual(run([5, 5, 1, 5, 3, 4], triples=True), [5, 5, 5])          # 1 left
+        self.assertEqual(run([2, 2, 2, 2, 1, 3], triples=True), [2, 2, 2, 2])
+        self.assertEqual(run([5, 5, 1, 5, 3, 4], triples=False), [])
+        self.assertEqual(run([5, 5, 1, 5, 3, 4], triples=True, ones_and_fives="all"),
+                         [5, 5, 1, 5])
+        self.assertEqual(run([2, 2, 4, 4, 2, 4], triples=True, all_valid=False),
+                         [2, 2, 4, 4, 2, 4])                                    # two triplets
+
     def test_ones_fives_config(self):
         from zilch import config
         self.assertEqual(config.ones_fives_mode(dict(config.DEFAULTS)), "none")
@@ -318,6 +335,64 @@ class DbTests(unittest.TestCase):
             db.clear_stats(db_path=path)
             self.assertEqual(db.all_results(db_path=path), [])
 
+    def test_abandoned_games(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.db"
+            db.init_db(path)
+            g = ZilchGame(["Ann", "Bob"], rounds=10, min_entry=0)
+            self.assertFalse(g.has_progress)
+            g.players[0].turns, g.players[0].score, g.players[0].best_turn = [9000], 9000, 9000
+            self.assertTrue(g.has_progress)
+            info = g.record_info(abandoned=True)
+            self.assertEqual(info["status"], "abandoned")
+            self.assertEqual(info["rounds"], 1)
+            self.assertEqual({p["result"] for p in info["players"]}, {"Abandoned"})
+            db.record_game(**info, db_path=path)
+            db.record_game("Multi", 10, 0, [
+                {"name": "Ann", "score": 5000, "result": "Won", "best_turn": 800},
+                {"name": "bob", "score": 3000, "result": "2nd", "zilches": 2},
+            ], db_path=path)
+            db.record_game("Single", 10, 0, [
+                {"name": "Ann", "score": 6000, "result": "Solo", "zilches": 1},
+            ], db_path=path)
+            # Abandoned games stay out of the leaderboards...
+            self.assertEqual([r["score"] for r in db.leaderboard(("rounds", 10), db_path=path)],
+                             [6000, 5000, 3000])
+            self.assertEqual(db.top_turns(db_path=path)[0]["best_turn"], 800)
+            self.assertEqual(db.best_result(("rounds", 10), db_path=path)["score"], 6000)
+            # ...but show in the history and the overall stats.
+            self.assertEqual(sum(r["result"] == "Abandoned" for r in db.all_results(db_path=path)), 2)
+            stats = {r["name"].lower(): r for r in db.player_stats(db_path=path)}
+            ann, bob = stats["ann"], stats["bob"]                  # names grouped ignoring case
+            self.assertEqual((ann["played"], ann["won"], ann["abandoned"]), (3, 1, 1))
+            self.assertEqual(ann["win_pct"], 100)                  # 1 of 1 multiplayer games
+            self.assertEqual((ann["high_score"], ann["best_turn"]), (6000, 800))
+            self.assertEqual((ann["avg_score"], ann["total_points"], ann["zilches"]),
+                             (5500, 11000, 1))
+            self.assertEqual((bob["played"], bob["won"], bob["win_pct"], bob["zilches"]),
+                             (2, 0, 0, 2))
+            self.assertEqual(db.cell_text("win_pct", 50), "50%")
+            self.assertEqual(db.cell_text("high_score", db.NO_VALUE), "–")
+            self.assertEqual(db.cell_text("total_points", 11000), "11,000")
+
+    def test_player_pool(self):
+        from zilch.players_common import duplicate_name
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "t.db"
+            db.init_db(path)
+            db.record_game("Multi", 10, 0, [
+                {"name": "Ann", "score": 1, "result": "Won"},
+                {"name": "Player 2", "score": 0, "result": "2nd"},   # default names skipped
+            ], db_path=path)
+            db.add_players(["Cy", "ann", "Player", " "], db_path=path)
+            self.assertEqual(sorted(db.player_names(db_path=path)), ["Ann", "Cy"])
+            self.assertEqual(db.player_names(db_path=path)[0] in ("Ann", "Cy"), True)
+            db.delete_player("Cy", db_path=path)
+            self.assertEqual(db.player_names(db_path=path), ["Ann"])
+            self.assertEqual(len(db.player_stats(db_path=path)), 2)   # stats untouched
+            self.assertEqual(duplicate_name(["Ann", "Bob", "ann "]), "ann ")
+            self.assertIsNone(duplicate_name(["Ann", "Bob"]))
+
     def test_migrates_old_schema(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as d:
@@ -342,6 +417,7 @@ class DbTests(unittest.TestCase):
                            db_path=path, end_mode="points", target=10000)
             self.assertEqual(db.leaderboard(("points", 10000), db_path=path)[0]["name"], "New")
             self.assertEqual(db.game_types(db_path=path), [("rounds", 10), ("points", 10000)])
+            self.assertEqual(db.player_names(db_path=path)[:2], ["New", "Old"])  # pool seeded
 
     def test_leaderboards(self):
         with tempfile.TemporaryDirectory() as d:

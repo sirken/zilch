@@ -181,6 +181,12 @@ def only_option_hold(dice: list[int], available: list[bool]) -> list[bool] | Non
     return _hold_for_counts(dice, available, everything)
 
 
+def triples_hold(dice: list[int], available: list[bool]) -> list[bool]:
+    """Every available die whose number came up three or more times."""
+    counts = _counts(d for d, ok in zip(dice, available) if ok)
+    return [ok and 1 <= d <= 6 and counts[d - 1] >= 3 for d, ok in zip(dice, available)]
+
+
 ONES_FIVES_MODES = ("all", "single", "none")
 
 
