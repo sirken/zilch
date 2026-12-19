@@ -37,3 +37,32 @@ def die_colors(held: bool, locked: bool, zilched: bool, dimmed: bool) -> tuple[s
     if dimmed:
         return "#eeeeee", "#9e9e9e", "#bdbdbd", 1
     return "#fafafa", "#212121", "#9e9e9e", 1
+
+
+# Commentary box.
+COMMENTARY_BG = "#ffffff"
+COMMENTARY_BORDER = "#cfd8dc"
+COMMENTARY_LINES = 5
+COMMENTARY_LINE_HEIGHT = 20
+# Good news is green, bad news red, everything else neutral grey.
+_GOOD_FG, _BAD_FG, _NEUTRAL_FG = "#2e7d32", "#c62828", "#37474f"
+COMMENTARY_FG = {
+    "info": _NEUTRAL_FG,
+    "good": _GOOD_FG,
+    "big": _GOOD_FG,
+    "hot": _GOOD_FG,
+    "record": _GOOD_FG,
+    "bad": _BAD_FG,
+}
+# Opacity by age (newest line last); older lines fade toward the background.
+COMMENTARY_FADE = [0.45, 0.58, 0.7, 0.85, 1.0]
+
+
+def commentary_color(kind: str, age: int, total: int) -> tuple[int, int, int]:
+    """RGB for a line ``age`` places from the newest of ``total`` shown lines."""
+    fg = COMMENTARY_FG.get(kind, COMMENTARY_FG["info"])
+    alpha = COMMENTARY_FADE[max(0, len(COMMENTARY_FADE) - 1 - age)]
+    bg = COMMENTARY_BG
+    f = [int(fg[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(bg[i:i + 2], 16) for i in (1, 3, 5)]
+    return tuple(round(b[i] + (f[i] - b[i]) * alpha) for i in range(3))

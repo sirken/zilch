@@ -298,6 +298,52 @@ def top_turns(limit: int = 5, db_path: Path | None = None) -> list[dict]:
     return _ranked(rows)
 
 
+def commentary_records(game_type: GameType, names: list[str],
+                       db_path: Path | None = None) -> dict:
+    """What the commentary compares a game against (finished games only):
+
+    * ``leaderboard``: the Top 5 for this game type (score, rounds, name)
+    * ``top_turns``: the five best single turns ever, highest first
+    * ``personal_turn``: each player's best turn ever, keyed by casefolded name
+    * ``personal_best``: each player's best result in this game type
+    """
+    end_mode, value = game_type
+    board = [{"name": r["name"], "score": r["score"], "rounds": r["rounds"]}
+             for r in leaderboard(game_type, limit=5, db_path=db_path)]
+    turns = [r["best_turn"] for r in top_turns(5, db_path=db_path)]
+    personal_turn: dict[str, int] = {}
+    personal_best: dict[str, dict] = {}
+    with _connect(db_path) as conn:
+        for name in names:
+            key = name.casefold()
+            row = conn.execute(
+                "SELECT MAX(r.best_turn) AS best FROM results r JOIN games g "
+                "ON g.id = r.game_id WHERE " + _FINISHED + "AND r.name = ? COLLATE NOCASE",
+                (name,),
+            ).fetchone()
+            if row["best"]:
+                personal_turn[key] = row["best"]
+            if end_mode == "points":
+                row = conn.execute(
+                    "SELECT r.score, g.rounds FROM results r JOIN games g ON g.id = r.game_id "
+                    "WHERE " + _FINISHED + "AND g.end_mode = 'points' AND g.target = ? "
+                    "AND r.score >= g.target AND r.name = ? COLLATE NOCASE "
+                    "ORDER BY g.rounds ASC, r.score DESC LIMIT 1",
+                    (value, name),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT r.score, g.rounds FROM results r JOIN games g ON g.id = r.game_id "
+                    "WHERE " + _FINISHED + "AND g.end_mode = 'rounds' AND g.rounds = ? "
+                    "AND r.name = ? COLLATE NOCASE ORDER BY r.score DESC LIMIT 1",
+                    (value, name),
+                ).fetchone()
+            if row:
+                personal_best[key] = {"score": row["score"], "rounds": row["rounds"]}
+    return {"leaderboard": board, "top_turns": turns,
+            "personal_turn": personal_turn, "personal_best": personal_best}
+
+
 def all_results(db_path: Path | None = None) -> list[dict]:
     """Every player's result from every game, newest first."""
     with _connect(db_path) as conn:

@@ -153,6 +153,23 @@ class OnlyOptionTests(unittest.TestCase):
                              ones_and_fives="single"), [1])
         self.assertEqual(g.held, [True] + [False] * 5)
 
+    def test_hint_text(self):
+        from zilch import presenter
+        g = ZilchGame(["A"], rounds=10, min_entry=0, rng=random.Random(0))
+        g.players[0].score = 4200
+        self.assertEqual(presenter.hint(g)[0], "Press Space to roll.")
+        g.roll()
+        g.dice, g.locked, g.held = [1, 5, 2, 3, 4, 6], [False] * 6, [True] + [False] * 5
+        g.turn_total = 300
+        self.assertEqual(presenter.hint(g)[0], "Total if banked: 4,200 → 4,600")
+        self.assertEqual(presenter.turn_text(g), "Turn: 300 + 100 = 400")
+        g.held = [True, False, True, False, False, False]          # the 2 can't score
+        self.assertEqual(presenter.hint(g)[0], "Every held die must score.")
+        g2 = ZilchGame(["A"], rounds=10, min_entry=1000, rng=random.Random(0))
+        g2.roll()
+        g2.dice, g2.locked, g2.held = [1, 5, 2, 3, 4, 6], [False] * 6, [True] + [False] * 5
+        self.assertIn("Need 1,000", presenter.hint(g2)[0])
+
     def test_triples_option(self):
         g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
         g.roll()
@@ -529,14 +546,127 @@ class HighScoreTests(unittest.TestCase):
             self.assertEqual(best["turns"], g.player.turns)
             self.assertEqual(sum(best["turns"]), best["score"])
 
-    def test_status_text(self):
+    def test_high_score_card(self):
         from zilch import presenter
         g = ZilchGame(["A"], rounds=1, min_entry=0)
         g.player.score = 900
         g.phase = "over"
-        self.assertIn("New high score", presenter.status(g, {0})[0])
-        self.assertNotIn("New high score", presenter.status(g)[0])
         self.assertEqual(presenter.player_view(g, g.player, {0})[0], presenter.HIGH_SCORE_TEXT)
+        self.assertEqual(presenter.hint(g)[0], "Press Space for a new game.")
+
+
+class CommentaryTests(unittest.TestCase):
+    def setUp(self):
+        from zilch import commentary
+        self.c = commentary
+
+    def make(self, names, records=None, **kw):
+        g = ZilchGame(names, min_entry=0, rng=random.Random(1), **kw)
+        com = self.c.Commentator(records or self.c.Records(), rng=random.Random(2))
+        return g, com
+
+    def bank(self, g, com, pts, hot=0):
+        """Bank ``pts`` for the current player as if it were rolled."""
+        g.roll()
+        g.drain_events()
+        # One free 5 held (50 points); the rest of the turn is already banked up.
+        g.phase, g.dice = "rolled", [5, 2, 2, 3, 3, 4]
+        g.locked, g.held = [False] + [True] * 5, [True] + [False] * 5
+        g.turn_total, g.turn_hot_dice = pts - 50, hot
+        self.assertIsNotNone(g.bank())
+        com.consume(g)
+        return [ln.text for ln in com.lines]
+
+    def test_tiers_and_phrases(self):
+        self.assertEqual(self.c.bank_tier(50), "super_low")
+        self.assertEqual(self.c.bank_tier(300), "low")
+        self.assertEqual(self.c.bank_tier(950), "average")
+        self.assertEqual(self.c.bank_tier(1000), "high")
+        self.assertEqual(self.c.bank_tier(2500), "very_high")
+        self.assertEqual(self.c.bank_tier(3000), "shocking")
+        self.assertEqual(self.c.bank_tier(4950), "ridiculous")
+        self.assertEqual(self.c.bank_tier(5000), "crazy")
+        fields = dict(name="Bob", pts="100", total="1,000", lost="500", n="3", nth="3rd",
+                      other="Ann", turn="600", score="9,000", margin="200",
+                      goal="10-round game", rank="2", target="10,000", names="Ann and Bob")
+        for cat, phrases in self.c.PHRASES.items():
+            self.assertGreaterEqual(len(phrases), 2, cat)
+            for ph in phrases:
+                ph.format(**fields)                       # every field is known
+                self.assertNotRegex(ph.lower(), r"\b(he|him|his|she|her|himself|herself)\b")
+        self.assertEqual([self.c.ordinal(n) for n in (1, 2, 3, 4, 11, 22)],
+                         ["1st", "2nd", "3rd", "4th", "11th", "22nd"])
+
+    def test_bank_lead_and_window(self):
+        g, com = self.make(["Ann", "Bob"], rounds=10)
+        lines = self.bank(g, com, 100)
+        self.assertIn("Ann", lines[-2])
+        self.assertIn("100", lines[-2])
+        self.assertIn("Ann", lines[-1])                 # takes the early lead
+        lines = self.bank(g, com, 3000)
+        self.assertTrue(any("Bob" in ln and "Ann" in ln for ln in lines[-1:]))  # lead change
+        for _ in range(4):
+            self.bank(g, com, 200)
+        self.assertEqual(len(com.lines), self.c.MAX_LINES)
+        self.assertEqual({ln.kind for ln in com.lines} <= set(self.c.COMMENTARY_KINDS), True)
+
+    def test_hot_dice_and_zilch(self):
+        g, com = self.make(["Ann"], rounds=10)
+        lines = self.bank(g, com, 1500, hot=3)
+        self.assertIn("3", lines[-1])
+        g.roll()
+        g.phase = "rolled"
+        g.dice, g.locked, g.held = [1, 1, 1, 1, 1, 1], [False] * 6, [True] * 6
+        g.rng = random.Random(0)
+        g.roll()                                       # hot dice -> rolls six again
+        com.consume(g)
+        self.assertEqual(com.lines[-1].kind, self.c.HOT)
+        g.phase, g.lost_total = "zilch", 0
+        com._on_zilch(g, {"player": 0, "lost": 2500, "hot_dice": 0, "streak": 3})
+        self.assertIn("2,500", com.lines[-2].text)
+        self.assertIn("3", com.lines[-1].text)          # zilch streak
+
+    def test_records(self):
+        rec = self.c.Records(
+            leaderboard=[{"name": "X", "score": s, "rounds": 10}
+                         for s in (9000, 8000, 7000, 6000, 5000)],
+            top_turns=[3000, 2500, 2000, 1800, 1500],
+            personal_turn={"ann": 900}, personal_best={"ann": {"score": 4000, "rounds": 10}},
+        )
+        g, com = self.make(["Ann"], rec, rounds=1)
+        lines = self.bank(g, com, 3500)
+        self.assertIn("🏆", lines[-1])                  # all-time best turn
+        self.assertEqual(rec.top_turns[0], 3500)
+        com.game_over(g)
+        self.assertNotIn("🏆", com.lines[-1].text)      # 3,500 isn't a top game score
+        g2, com2 = self.make(["Ann"], rec, rounds=1)
+        self.bank(g2, com2, 1900)      # list is now 3,500 3,000 2,500 2,000 1,800
+        self.assertIn("⭐", com2.lines[-1].text)         # top 5 turn
+        g2.players[0].score = 8500
+        com2.game_over(g2)
+        self.assertEqual(com2.lines[-1].kind, self.c.RECORD)   # #2 game score
+        self.assertIn("Ann", com2.lines[-1].text)
+        self.assertNotIn("🏆", com2.lines[-1].text)
+
+    def test_pace(self):
+        rec = self.c.Records(par_turns=[500, 500, 500])
+        g, com = self.make(["Ann"], rec, rounds=3)
+        self.bank(g, com, 1000)        # ahead (first check sets the baseline, no line)
+        self.assertNotIn("pace", com.lines[-1].text)
+        self.bank(g, com, 50)          # 1,050 vs 1,000: still ahead
+        g.roll()
+        g.phase, g.lost_total = "zilch", 0
+        g.end_zilch_turn()             # 1,050 vs 1,500: behind
+        com.consume(g)
+        self.assertIn("pace", com.lines[-1].text)
+
+    def test_resume_lines(self):
+        g, com = self.make(["Ann"])
+        com.start(g)
+        data = com.to_list()
+        restored = self.c.Commentator(lines=self.c.Commentator.lines_from_list(data))
+        self.assertEqual([ln.text for ln in restored.lines], [ln.text for ln in com.lines])
+        self.assertEqual(self.c.Commentator.lines_from_list("junk"), [])
 
 
 class ConfigTests(unittest.TestCase):

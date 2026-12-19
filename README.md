@@ -77,7 +77,9 @@ Rules follow <https://officialgamerules.org/game-rules/zilch/>.
      one (a 1 if there is one, otherwise a 5), or **none** (the default).
    Dice that can't score are dimmed.
 3. Either **roll** the remaining dice (`Space`), which sets the held dice aside, or **bank** your turn
-   total (`Enter`).
+   total (`Enter`). Below the buttons, the turn line shows the turn total plus your current
+   selection. The line under it shows "Total if banked" (what your game score would become),
+   or what to do next, or why you can't bank yet.
 4. **Zilch:** if a roll has no scoring dice, you lose everything earned that turn.
 5. **Hot dice:** if all six dice have been set aside, you roll all six again and keep building the
    turn total.
@@ -122,6 +124,24 @@ In single player, an amber **High score** row is your par. It shows where your b
 type stood at the end of the turn you're playing, which is the score to match when you bank. It
 appears from the very first turn. Games recorded before version 0.2.0 have no turn-by-turn record,
 so for those the par grows evenly.
+
+## Commentary
+
+A box under the turn total keeps a running commentary of the last five things that happened,
+newest at the bottom, with older lines fading out. Phrases are picked at random for:
+
+- **Banked turns**, by size: 50–100, 150–300, 350–950, 1,000+, 2,000+, 3,000+, 4,000+ and 5,000+
+- **Getting on the board** (when the 1,000-point rule is on)
+- **Hot dice**, as they happen and when banked, counting how many in one turn
+- **Zilches**, by how much was lost, after hot dice, and three or more in a row
+- **The lead** (multiplayer): taking it, breaking a tie, or tying for it
+- **Records**: the best turn ever, a Top 5 turn, a personal best turn, the biggest turn of the game
+- **Single-player pace**: moving ahead of or behind your high-score game
+- **The final round**, someone reaching the points target, and the result
+- **High scores** at the end: a new #1, a Top 5 score, or a personal best for that game type
+
+Records only count finished games. The commentary is saved with the game and comes back when you
+resume.
 
 Beat the previous best for a game type and you get a 🎉 **New high score!** message. That means
 the highest score for rounds games, or the fewest rounds for points games.
@@ -206,6 +226,7 @@ src/zilch/
   scoring.py         Pure scoring (best partition, hold-all, zilch detection)
   game.py            Game state: turns, rounds, players, banking, hot dice
   presenter.py       Toolkit-neutral display text/state used by both UIs
+  commentary.py      Running commentary: phrase banks and event handling
   config.py          JSON settings
   db.py              SQLite game history, leaderboards, player stats, player list
   savegame.py        Save / resume the game in progress

@@ -69,6 +69,18 @@ class ZilchGame:
         self.turn_total = 0
         self.lost_total = 0
         self.hot_dice = False
+        self.turn_hot_dice = 0  # times this turn the player got hot dice
+        # Things that just happened, for the commentary. Not saved; the UI drains it.
+        self.events: list[dict] = []
+
+    def drain_events(self) -> list[dict]:
+        events, self.events = self.events, []
+        return events
+
+    def leaders(self) -> list[int]:
+        """Indices of the players with the top score (empty if nobody has scored)."""
+        top = max(p.score for p in self.players)
+        return [i for i, p in enumerate(self.players) if p.score == top] if top > 0 else []
 
     # -- queries ----------------------------------------------------------------
     @property
@@ -291,8 +303,12 @@ class ZilchGame:
             self._commit_selection()
             if all(self.locked):
                 self.hot_dice = True
+                self.turn_hot_dice += 1
                 self.locked = [False] * NUM_DICE
                 self.message = "Hot dice! Rolling all six again."
+                self.events.append({"type": "hot_dice", "player": self.current,
+                                    "count": self.turn_hot_dice,
+                                    "turn_total": self.turn_total})
 
         rolled = [i for i in range(NUM_DICE) if not self.locked[i]]
         for i in rolled:
@@ -309,6 +325,14 @@ class ZilchGame:
                 if self.lost_total
                 else f"ZILCH! No scoring dice for {self.player.name}."
             )
+            streak = 1
+            for pts in reversed(self.player.turns):
+                if pts:
+                    break
+                streak += 1
+            self.events.append({"type": "zilch", "player": self.current,
+                                "lost": self.lost_total, "hot_dice": self.turn_hot_dice,
+                                "streak": streak})
         return rolled
 
     def bank(self) -> int | None:
@@ -318,17 +342,26 @@ class ZilchGame:
         self._commit_selection()
         pts = self.turn_total
         p = self.player
+        leaders_before = self.leaders()
+        before = p.score
+        first_on_board = bool(self.min_entry) and not p.on_board
         p.score += pts
         p.on_board = True
         p.best_turn = max(p.best_turn, pts)
         p.turns.append(pts)
         self.message = f"{p.name} banked {pts:,} points."
+        self.events.append({"type": "bank", "player": self.current, "points": pts,
+                            "hot_dice": self.turn_hot_dice, "before": before,
+                            "after": p.score, "leaders_before": leaders_before,
+                            "first_on_board": first_on_board})
         if (
             self.end_mode == "points"
             and self.final_trigger is None
             and p.score >= self.target
         ):
             self.final_trigger = self.current
+            if len(self.players) > 1:
+                self.events.append({"type": "target_reached", "player": self.current})
             if len(self.players) > 1:
                 self.message += f" {p.name} reached {self.target:,} — everyone else gets one last turn!"
         self._next_turn()
@@ -338,6 +371,7 @@ class ZilchGame:
         if self.phase != "zilch":
             return False
         self.player.turns.append(0)
+        self.events.append({"type": "zilch_end", "player": self.current})
         self._next_turn()
         return True
 
@@ -345,8 +379,9 @@ class ZilchGame:
     _STATE_FIELDS = (
         "rounds", "min_entry", "end_mode", "target", "final_trigger", "current",
         "round", "phase", "message", "dice", "held", "locked", "turn_total",
-        "lost_total", "hot_dice",
+        "lost_total", "hot_dice", "turn_hot_dice",
     )
+    _STATE_DEFAULTS = {"turn_hot_dice": 0}  # fields newer than some saved games
 
     def to_dict(self) -> dict:
         """JSON-serialisable snapshot of the whole game (for resuming later)."""
@@ -361,7 +396,7 @@ class ZilchGame:
                 end_mode=data["end_mode"], target=data["target"])
         g.players = [Player(**p) for p in players]
         for k in cls._STATE_FIELDS:
-            setattr(g, k, data[k])
+            setattr(g, k, data[k] if k in data else cls._STATE_DEFAULTS[k])
         if not (0 <= g.current < len(g.players)) or g.phase not in (
             "ready", "rolled", "zilch", "over"
         ):
@@ -403,6 +438,7 @@ class ZilchGame:
         self.turn_total = 0
         self.lost_total = 0
         self.hot_dice = False
+        self.turn_hot_dice = 0
         nxt = (self.current + 1) % len(self.players)
         if self.end_mode == "points":
             over = self.final_trigger is not None and nxt == self.final_trigger
@@ -414,4 +450,6 @@ class ZilchGame:
         self.current = nxt
         if nxt == 0:
             self.round += 1
+            if self.end_mode == "rounds" and self.round == self.rounds and self.rounds > 1:
+                self.events.append({"type": "final_round"})
         self.phase = "ready"

@@ -8,8 +8,8 @@ import wx
 
 from .widgets_common import (
     BAR_FILL, BAR_HEIGHT, BAR_PAR, BAR_PENDING, BAR_TRACK, CHART_LABEL_FG, CHART_ROW_HEIGHT,
-    CHART_VALUE_SAMPLE,
-    PIPS, die_colors,
+    CHART_VALUE_SAMPLE, COMMENTARY_BG, COMMENTARY_BORDER, COMMENTARY_LINE_HEIGHT,
+    COMMENTARY_LINES, PIPS, commentary_color, die_colors,
 )
 
 
@@ -292,3 +292,44 @@ class ColorButton(wx.Panel):
         self.Refresh()
         if self._enabled and was and self.on_click:
             self.on_click()
+
+
+class CommentaryBox(wx.Panel):
+    """The last few commentary lines, newest at the bottom, older ones faded."""
+
+    PAD = 8
+
+    def __init__(self, parent: wx.Window):
+        super().__init__(parent, style=wx.NO_BORDER)
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self._lines: list = []
+        self.SetMinSize((-1, COMMENTARY_LINES * COMMENTARY_LINE_HEIGHT + 2 * self.PAD))
+        self.Bind(wx.EVT_PAINT, self._on_paint)
+        self.Bind(wx.EVT_ERASE_BACKGROUND, lambda e: None)
+        self.Bind(wx.EVT_SIZE, lambda e: (self.Refresh(), e.Skip()))
+
+    def set_lines(self, lines: list) -> None:
+        """``lines``: objects with ``text`` and ``kind`` (see commentary.Line)."""
+        self._lines = list(lines)[-COMMENTARY_LINES:]
+        self.Refresh()
+
+    def _on_paint(self, event: wx.PaintEvent) -> None:
+        dc = _paint_bg(self)
+        w, h = self.GetSize()
+        gc = wx.GraphicsContext.Create(dc)
+        gc.SetPen(wx.Pen(wx.Colour(COMMENTARY_BORDER), 1))
+        gc.SetBrush(wx.Brush(wx.Colour(COMMENTARY_BG)))
+        gc.DrawRoundedRectangle(0.5, 0.5, w - 1, h - 1, 6)
+        base = self.GetFont()
+        n = len(self._lines)
+        width = w - 2 * self.PAD
+        for i, line in enumerate(self._lines):
+            age = n - 1 - i
+            font = base.Bold() if age == 0 else base
+            gc.SetFont(font, wx.Colour(*commentary_color(line.kind, age, n)))
+            dc.SetFont(font)
+            text = wx.Control.Ellipsize(line.text, dc, wx.ELLIPSIZE_END, width)
+            row = COMMENTARY_LINES - n + i      # newest line sits on the bottom row
+            _, th, _, _ = gc.GetFullTextExtent(text or " ")
+            top = self.PAD + row * COMMENTARY_LINE_HEIGHT + (COMMENTARY_LINE_HEIGHT - th) / 2
+            gc.DrawText(text, self.PAD, top)

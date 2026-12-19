@@ -10,8 +10,8 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLay
 
 from .widgets_common import (
     BAR_FILL, BAR_HEIGHT, BAR_PAR, BAR_PENDING, BAR_TRACK, CHART_LABEL_FG, CHART_ROW_HEIGHT,
-    CHART_VALUE_SAMPLE,
-    PIPS, die_colors,
+    CHART_VALUE_SAMPLE, COMMENTARY_BG, COMMENTARY_BORDER, COMMENTARY_LINE_HEIGHT,
+    COMMENTARY_LINES, PIPS, commentary_color, die_colors,
 )
 
 
@@ -191,3 +191,45 @@ class PlayerCard(QFrame):
         self.name_label.setStyleSheet(f"color: {fg}; font-weight: bold;")
         self.score_label.setStyleSheet(f"color: {fg}; font-size: 20px; font-weight: bold;")
         self.note_label.setStyleSheet(f"color: {sub}; font-size: 11px;")
+
+
+class CommentaryBox(QFrame):
+    """The last few commentary lines, newest at the bottom, older ones faded."""
+
+    PAD = 8
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._lines: list = []
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(COMMENTARY_LINES * COMMENTARY_LINE_HEIGHT + 2 * self.PAD)
+        font = self.font()
+        font.setPixelSize(13)
+        self.setFont(font)
+
+    def set_lines(self, lines: list) -> None:
+        """``lines``: objects with ``text`` and ``kind`` (see commentary.Line)."""
+        self._lines = list(lines)[-COMMENTARY_LINES:]
+        self.update()
+
+    def paintEvent(self, event):  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(QColor(COMMENTARY_BORDER), 1))
+        p.setBrush(QColor(COMMENTARY_BG))
+        p.drawRoundedRect(rect, 6, 6)
+        bold = QFont(self.font())
+        bold.setBold(True)
+        n = len(self._lines)
+        width = self.width() - 2 * self.PAD
+        for i, line in enumerate(self._lines):
+            age = n - 1 - i
+            font = bold if age == 0 else self.font()
+            p.setFont(font)
+            p.setPen(QColor(*commentary_color(line.kind, age, n)))
+            row = COMMENTARY_LINES - n + i      # newest line sits on the bottom row
+            top = self.PAD + row * COMMENTARY_LINE_HEIGHT
+            text = QFontMetrics(font).elidedText(line.text, Qt.TextElideMode.ElideRight, width)
+            p.drawText(QRectF(self.PAD, top, width, COMMENTARY_LINE_HEIGHT),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)

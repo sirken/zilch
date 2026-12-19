@@ -142,8 +142,10 @@ def turn_text(g: ZilchGame) -> str:
     if g.phase == "zilch":
         return f"Turn: {g.lost_total:,}  ✗"
     if g.phase == "rolled" and sel:
-        return f"Turn: {g.turn_total:,} + {sel:,} = {g.potential_turn_total:,}"
-    return f"Turn: {g.turn_total:,}"
+        text = f"Turn: {g.turn_total:,} + {sel:,} = {g.potential_turn_total:,}"
+    else:
+        text = f"Turn: {g.turn_total:,}"
+    return text
 
 
 def roll_label(g: ZilchGame) -> str:
@@ -156,40 +158,29 @@ def roll_enabled(g: ZilchGame) -> bool:
     return g.can_roll or g.phase in ("zilch", "over")
 
 
-def status(g: ZilchGame, high_scorers: set[int] = frozenset()) -> tuple[str, str]:
-    """(text, colour) for the status line."""
-    if g.is_over and high_scorers:
-        if len(g.players) == 1:
-            how = (f"{g.target:,} in {g.rounds_played} rounds" if g.end_mode == "points"
-                   else f"{g.player.score:,} points")
-            return f"{HIGH_SCORE_TEXT}  {how}", WARN_FG
-        names = " & ".join(g.players[i].name for i in sorted(high_scorers))
-        text, _ = status(g)
-        return f"{text}  🎉 New high score: {names}", WARN_FG
+def hint(g: ZilchGame) -> tuple[str, str]:
+    """(text, colour) for the line under the turn total: what the player can
+    do next, a problem with the selection, or what banking now would give.
+    (What happened is told by the commentary box.)"""
     if g.is_over:
-        if len(g.players) == 1:
-            return f"Game over — final score {g.player.score:,}", TOTAL_FG
-        w = g.winners()
-        if len(w) > 1:
-            names = ", ".join(p.name for p in w)
-            return f"Game over — tie between {names} at {w[0].score:,}", TOTAL_FG
-        return f"Game over — {w[0].name} wins with {w[0].score:,}!", TOTAL_FG
+        return "Press Space for a new game.", TEXT_FG
     if g.phase == "zilch":
-        return g.message, ERROR_FG
+        return "Press Space for the next turn.", ERROR_FG
     if g.phase == "ready":
-        prefix = f"{g.message}  " if g.message else ""
         who = f"{g.player.name}, press" if len(g.players) > 1 else "Press"
-        return f"{prefix}{who} Space to roll.", TEXT_FG
-    if g.hot_dice and not any(g.held):
-        return g.message, WARN_FG
+        return f"{who} Space to roll.", TEXT_FG
     sel = g.selection_score
     if sel is None:
         return "Every held die must score.", ERROR_FG
-    if sel == 0:
-        return "Hold scoring dice (press a number, click a die, or A for all).", TEXT_FG
+    pending = g.potential_turn_total
     if g.needs_entry:
-        return f"Need {g.min_entry:,} this turn to get on the board — keep rolling.", WARN_FG
-    return "Roll the rest (Space) or bank (Enter).", TEXT_FG
+        if pending:
+            return (f"Need {g.min_entry:,} this turn to get on the board "
+                    f"({pending:,} so far).", WARN_FG)
+        return f"Need {g.min_entry:,} this turn to get on the board.", WARN_FG
+    if pending <= 0:
+        return "Hold scoring dice: press a number, click a die, or A for all.", TEXT_FG
+    return f"Total if banked: {g.player.score:,} → {g.player.score + pending:,}", TOTAL_FG
 
 
 def standings_text(g: ZilchGame) -> str:

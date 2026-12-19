@@ -14,12 +14,13 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, config as cfg_module, db, presenter, savegame, texts
+from .commentary import Line, make_commentator
 from .game import ZilchGame
 from .options_dialog import OptionsDialog
 from .players_dialog import PlayersDialog
 from .scoring import COMBOS, NUM_DICE
 from .stats_dialog import StatsDialog
-from .widgets import ComboCell, DieWidget, PlayerCard, ScoreChart
+from .widgets import CommentaryBox, ComboCell, DieWidget, PlayerCard, ScoreChart
 
 DEFAULT_SOLO_NAME = "Player"
 
@@ -146,11 +147,17 @@ class ZilchWindow(QMainWindow):
         self.turn_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.turn_label.setStyleSheet("font-size: 18px; font-weight: bold; color: #1a237e;")
         root.addWidget(self.turn_label)
+        # What to do next / total if banked.
+        self.hint_label = QLabel(" ")
+        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hint_label.setStyleSheet("font-size: 15px; font-weight: bold;")
+        self.hint_label.setMinimumHeight(self.hint_label.sizeHint().height())  # no jumping
+        root.addWidget(self.hint_label)
 
-        self.status_label = QLabel()
-        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status_label.setMinimumHeight(28)
-        root.addWidget(self.status_label)
+        # Running commentary.
+        self.commentary_box = CommentaryBox()
+        root.addSpacing(4)
+        root.addWidget(self.commentary_box)
 
         # Scoring reference.
         header = QLabel("Scoring")
@@ -195,12 +202,15 @@ class ZilchWindow(QMainWindow):
             db.record_game(**g.record_info(abandoned=True))
             self._recorded = True
 
-    def _set_game(self, game: ZilchGame) -> None:
+    def _set_game(self, game: ZilchGame, lines: list[Line] | None = None) -> None:
+        """Show ``game``. ``lines``: commentary to restore (a resumed game);
+        without it the commentary announces a new game."""
         self._stop_animation()
         self.game = game
         self._recorded = False
         self._best = db.best_result(game.game_type)   # par line / high-score check
         self._high_scorers: set[int] = set()
+        self._commentator = make_commentator(game, self._best, lines)
         self._rebuild_player_cards()
         self._refresh()
 
@@ -210,14 +220,15 @@ class ZilchWindow(QMainWindow):
             self._start_single()
             return
         game, self._solo_unnamed = saved
-        self._set_game(game)
+        self._set_game(game, savegame.load_commentary()
+                       or [Line("Welcome back! Picking up where you left off.")])
 
     def _autosave(self) -> None:
         if self.game.is_over:
             if self._recorded:
                 savegame.clear()
         else:
-            savegame.save(self.game, self._solo_unnamed)
+            savegame.save(self.game, self._solo_unnamed, self._commentator.to_list())
 
     def _start_single(self) -> None:
         name = self._cfg.get("player_name", "").strip()
@@ -257,15 +268,16 @@ class ZilchWindow(QMainWindow):
 
         self.round_label.setText(presenter.round_text(g))
         self.turn_label.setText(presenter.turn_text(g))
+        hint, color = presenter.hint(g)
+        self.hint_label.setText(hint)
+        self.hint_label.setStyleSheet(f"font-size: 15px; font-weight: bold; color: {color};")
         self.roll_button.setText(presenter.roll_label(g))
         self.roll_button.setEnabled(not self._animating and presenter.roll_enabled(g))
         self.bank_button.setEnabled(not self._animating and g.can_bank)
-        self._set_status(*presenter.status(g, self._high_scorers))
+        if not self._animating:  # let the dice land before saying what they did
+            self._commentator.consume(g)
+        self.commentary_box.set_lines(self._commentator.lines)
         self._autosave()
-
-    def _set_status(self, text: str, color: str) -> None:
-        self.status_label.setText(text)
-        self.status_label.setStyleSheet(f"font-size: 15px; font-weight: bold; color: {color};")
 
     # -- roll animation ---------------------------------------------------------------
     def _roll(self) -> None:
@@ -418,6 +430,8 @@ class ZilchWindow(QMainWindow):
             i for i, p in enumerate(g.players)
             if db.beats(self._best, g.game_type, p.score, g.rounds_played)
         }
+        self._commentator.consume(g)  # the final turn first
+        self._commentator.game_over(g)
         db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()

@@ -13,12 +13,15 @@ from pathlib import Path
 import wx
 
 from . import __version__, config as cfg_module, db, presenter, savegame, texts
+from .commentary import Line, make_commentator
 from .game import ZilchGame
 from .scoring import COMBOS, NUM_DICE
 from .wx_options_dialog import OptionsDialog
 from .wx_players_dialog import PlayersDialog
 from .wx_stats_dialog import StatsDialog
-from .wx_widgets import ColorButton, ComboCell, DieWidget, PlayerCard, ScoreChart
+from .wx_widgets import (
+    ColorButton, ComboCell, CommentaryBox, DieWidget, PlayerCard, ScoreChart,
+)
 
 BG = "#eef1f4"
 DEFAULT_SOLO_NAME = "Player"
@@ -128,10 +131,16 @@ class ZilchFrame(wx.Frame):
         self.turn_label.SetFont(wx.Font(wx.FontInfo(base.GetPointSize() + 4).Bold()))
         self.turn_label.SetForegroundColour(wx.Colour(presenter.TOTAL_FG))
         root.Add(self.turn_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+        # What to do next / total if banked.
+        self.hint_label = wx.StaticText(self.panel, label=" ",
+                                        style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
+        self.hint_label.SetFont(wx.Font(wx.FontInfo(base.GetPointSize() + 2).Bold()))
+        self.hint_label.SetMinSize(self.hint_label.GetBestSize())  # no jumping
+        root.Add(self.hint_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 2)
 
-        self.status_label = wx.StaticText(self.panel, style=wx.ALIGN_CENTER_HORIZONTAL | wx.ST_NO_AUTORESIZE)
-        self.status_label.SetFont(wx.Font(wx.FontInfo(base.GetPointSize() + 2).Bold()))
-        root.Add(self.status_label, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 8)
+        # Running commentary.
+        self.commentary_box = CommentaryBox(self.panel)
+        root.Add(self.commentary_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 16)
 
         header = wx.StaticText(self.panel, label="Scoring")
         header.SetFont(header.GetFont().Bold())
@@ -179,12 +188,15 @@ class ZilchFrame(wx.Frame):
             db.record_game(**g.record_info(abandoned=True))
             self._recorded = True
 
-    def _set_game(self, game: ZilchGame) -> None:
+    def _set_game(self, game: ZilchGame, lines: list[Line] | None = None) -> None:
+        """Show ``game``. ``lines``: commentary to restore (a resumed game);
+        without it the commentary announces a new game."""
         self._stop_animation()
         self.game = game
         self._recorded = False
         self._best = db.best_result(game.game_type)   # par line / high-score check
         self._high_scorers: set[int] = set()
+        self._commentator = make_commentator(game, self._best, lines)
         self._rebuild_player_cards()
         self._refresh()
         self.Fit()
@@ -195,14 +207,15 @@ class ZilchFrame(wx.Frame):
             self._start_single()
             return
         game, self._solo_unnamed = saved
-        self._set_game(game)
+        self._set_game(game, savegame.load_commentary()
+                       or [Line("Welcome back! Picking up where you left off.")])
 
     def _autosave(self) -> None:
         if self.game.is_over:
             if self._recorded:
                 savegame.clear()
         else:
-            savegame.save(self.game, self._solo_unnamed)
+            savegame.save(self.game, self._solo_unnamed, self._commentator.to_list())
 
     def _start_single(self) -> None:
         name = self._cfg.get("player_name", "").strip()
@@ -245,12 +258,15 @@ class ZilchFrame(wx.Frame):
 
         self.round_label.SetLabel(presenter.round_text(g))
         self.turn_label.SetLabel(presenter.turn_text(g))
+        hint, color = presenter.hint(g)
+        self.hint_label.SetForegroundColour(wx.Colour(color))
+        self.hint_label.SetLabel(hint)
         self.roll_button.set_label(presenter.roll_label(g))
         self.roll_button.set_enabled(not self._animating and presenter.roll_enabled(g))
         self.bank_button.set_enabled(not self._animating and g.can_bank)
-        text, color = presenter.status(g, self._high_scorers)
-        self.status_label.SetForegroundColour(wx.Colour(color))
-        self.status_label.SetLabel(text)
+        if not self._animating:  # let the dice land before saying what they did
+            self._commentator.consume(g)
+        self.commentary_box.set_lines(self._commentator.lines)
         self.panel.Layout()
         self._autosave()
 
@@ -432,6 +448,8 @@ class ZilchFrame(wx.Frame):
             i for i, p in enumerate(g.players)
             if db.beats(self._best, g.game_type, p.score, g.rounds_played)
         }
+        self._commentator.consume(g)  # the final turn first
+        self._commentator.game_over(g)
         db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()

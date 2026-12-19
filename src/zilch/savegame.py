@@ -16,12 +16,14 @@ def _path() -> Path:
     return data_dir() / "savegame.json"
 
 
-def save(game: ZilchGame, solo_unnamed: bool = False) -> None:
-    """Write the game atomically (temp file + rename)."""
+def save(game: ZilchGame, solo_unnamed: bool = False,
+         commentary: list | None = None) -> None:
+    """Write the game (and its commentary lines) atomically (temp file + rename)."""
     payload = {
         "version": SAVE_VERSION,
         "solo_unnamed": solo_unnamed,
         "game": game.to_dict(),
+        "commentary": commentary or [],
     }
     path = _path()
     tmp = path.with_suffix(".tmp")
@@ -46,6 +48,16 @@ def load() -> tuple[ZilchGame, bool] | None:
         clear()
         return None
     return game, bool(payload.get("solo_unnamed", False))
+
+
+def load_commentary() -> list:
+    """Commentary lines saved with the game (commentary.Line objects)."""
+    from .commentary import Commentator
+    try:
+        payload = json.loads(_path().read_text())
+    except (OSError, ValueError):
+        return []
+    return Commentator.lines_from_list(payload.get("commentary", []))
 
 
 def clear() -> None:
