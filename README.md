@@ -9,7 +9,9 @@ Two interchangeable frontends share the same game logic:
 - **Qt6 (PySide6)**: the primary UI.
 - **wxPython**: native GTK look on Linux.
 
-![Qt screenshot](screenshots/zilch-qt.png)
+| Qt: multiplayer | wxPython: single player with the high-score par |
+|---|---|
+| ![Qt screenshot](screenshots/zilch-qt.png) | ![wxPython screenshot](screenshots/zilch-wx.png) |
 
 ---
 
