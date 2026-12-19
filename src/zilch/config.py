@@ -22,6 +22,9 @@ def data_dir() -> Path:
 
 
 DEFAULTS: dict = {
+    "auto_select_all_valid": True,  # hold every rolled die when they all score together
+    "auto_select_single": True,    # hold the dice when a roll has only one scoring choice
+    "auto_select_ones_fives": "none",  # "all", "single" (one 1, else one 5) or "none"
     "auto_roll_new_game": True,    # roll automatically when a new game starts
     "auto_roll_after_bank": True,  # next turn rolls automatically after banking
     # Single player: need 1,000 in one turn to get on the board. (Multiplayer
@@ -86,6 +89,14 @@ def game_kwargs(cfg: dict, min_entry_on: bool) -> dict:
         "end_mode": end_mode(cfg),
         "target": target_points(cfg),
     }
+
+
+def ones_fives_mode(cfg: dict) -> str:
+    """How to pre-select 1s and 5s after a roll: "all", "single" or "none"."""
+    value = cfg.get("auto_select_ones_fives", "none")
+    if value is True:      # earlier on/off checkbox
+        return "all"
+    return value if value in ("all", "single", "none") else "none"
 
 
 def game_type(cfg: dict) -> tuple[str, int]:

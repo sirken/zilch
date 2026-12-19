@@ -282,6 +282,11 @@ class ZilchFrame(wx.Frame):
         if not self._animating or gen != self._anim_gen:
             return
         self._stop_animation()
+        self.game.auto_select(
+            only_option=self._cfg.get("auto_select_single", True),
+            ones_and_fives=cfg_module.ones_fives_mode(self._cfg),
+            all_valid=self._cfg.get("auto_select_all_valid", True),
+        )
         self._refresh()
 
     def _stop_animation(self) -> None:

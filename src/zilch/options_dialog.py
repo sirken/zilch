@@ -29,6 +29,26 @@ class OptionsDialog(QDialog):
         self._auto_roll_new = QCheckBox("Auto-roll when starting a new game")
         self._auto_roll_new.setChecked(bool(self._settings.get("auto_roll_new_game", True)))
         gl.addWidget(self._auto_roll_new)
+        self._auto_all_valid = QCheckBox("Auto-select all dice when all are valid")
+        self._auto_all_valid.setChecked(bool(self._settings.get("auto_select_all_valid", True)))
+        gl.addWidget(self._auto_all_valid)
+        self._auto_select = QCheckBox("Auto-select dice when only one option exists")
+        self._auto_select.setChecked(bool(self._settings.get("auto_select_single", True)))
+        gl.addWidget(self._auto_select)
+        # 1s and 5s: one choice of three.
+        self._ones_fives_group = QButtonGroup(self)
+        self._ones_fives: dict[str, QRadioButton] = {}
+        current = config.ones_fives_mode(self._settings)
+        for mode, label in [
+            ("all", "Auto-select all 5s and 1s"),
+            ("single", "Auto-select a single 1 or single 5"),
+            ("none", "Do not auto-select 1s and 5s"),
+        ]:
+            rb = QRadioButton(label)
+            rb.setChecked(mode == current)
+            self._ones_fives_group.addButton(rb)
+            self._ones_fives[mode] = rb
+            gl.addWidget(rb)
         layout.addWidget(gameplay)
 
         rules = QGroupBox("Rules")
@@ -94,6 +114,11 @@ class OptionsDialog(QDialog):
     def _save(self) -> None:
         self._settings["auto_roll_after_bank"] = self._auto_roll.isChecked()
         self._settings["auto_roll_new_game"] = self._auto_roll_new.isChecked()
+        self._settings["auto_select_single"] = self._auto_select.isChecked()
+        self._settings["auto_select_all_valid"] = self._auto_all_valid.isChecked()
+        self._settings["auto_select_ones_fives"] = next(
+            mode for mode, rb in self._ones_fives.items() if rb.isChecked()
+        )
         self._settings["single_min_entry"] = self._min_entry.isChecked()
         self._settings["end_mode"] = "points" if self._by_points.isChecked() else "rounds"
         self._settings["rounds"] = self._rounds.value()

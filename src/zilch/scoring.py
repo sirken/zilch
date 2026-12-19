@@ -127,6 +127,81 @@ def _best_subset(counts: tuple[int, ...]) -> tuple[int, tuple[int, ...]]:
     return best_score, best_sub
 
 
+@lru_cache(maxsize=None)
+def _options(counts: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
+    return tuple(
+        sub for sub in product(*(range(c + 1) for c in counts))
+        if any(sub) and _best(sub) is not None
+    )
+
+
+def _hold_for_counts(dice: list[int], available: list[bool], counts) -> list[bool]:
+    """Hold dice matching per-face ``counts``, taking available dice left to right."""
+    remaining = list(counts)
+    hold = [False] * len(dice)
+    for i, (d, ok) in enumerate(zip(dice, available)):
+        if ok and 1 <= d <= 6 and remaining[d - 1] > 0:
+            hold[i] = True
+            remaining[d - 1] -= 1
+    return hold
+
+
+def scoring_options(dice: Iterable[int]) -> int:
+    """How many different selections (by face) of ``dice`` would score."""
+    return len(_options(_counts(dice)))
+
+
+def only_option_hold(dice: list[int], available: list[bool]) -> list[bool] | None:
+    """The dice to hold when a roll leaves no real choice, else None.
+
+    * Exactly one scoring selection exists (e.g. a lone 1, or three pairs):
+      hold it.
+    * Every scoring selection uses the same number and there are three or more
+      of it (e.g. four 2s, which could be held as three or four): hold them all.
+
+    Anything mixing numbers (a 1 and a 5, three 2s plus a 1, a straight), or a
+    pair of 1s or 5s, leaves the choice to the player.
+    """
+    values = [d for d, ok in zip(dice, available) if ok]
+    counts = _counts(values)
+    options = _options(counts)
+    if not options:
+        return None
+    if len(options) == 1:
+        return _hold_for_counts(dice, available, options[0])
+    faces = {f for opt in options for f, c in enumerate(opt) if c}
+    if len(faces) != 1:
+        return None
+    face = faces.pop()
+    if counts[face] < 3:
+        return None  # e.g. two 1s: hold one or both is the player's call
+    everything = tuple(counts[f] if f == face else 0 for f in range(6))
+    if everything not in options:
+        return None
+    return _hold_for_counts(dice, available, everything)
+
+
+ONES_FIVES_MODES = ("all", "single", "none")
+
+
+def ones_and_fives_hold(dice: list[int], available: list[bool], mode: str = "all") -> list[bool]:
+    """1s and 5s to pre-select.
+
+    ``"all"``: every available 1 and 5. ``"single"``: one die only, a 1 if
+    there is one, otherwise a 5. ``"none"``: nothing.
+    """
+    if mode == "all":
+        return [ok and d in (1, 5) for d, ok in zip(dice, available)]
+    hold = [False] * len(dice)
+    if mode == "single":
+        for face in (1, 5):
+            for i, (d, ok) in enumerate(zip(dice, available)):
+                if ok and d == face:
+                    hold[i] = True
+                    return hold
+    return hold
+
+
 def best_hold(dice: list[int], available: list[bool]) -> list[bool]:
     """Which of the ``available`` dice to hold for the maximum score.
 
@@ -134,13 +209,7 @@ def best_hold(dice: list[int], available: list[bool]) -> list[bool]:
     """
     values = [d for d, ok in zip(dice, available) if ok]
     _, sub = _best_subset(_counts(values))
-    remaining = list(sub)
-    hold = [False] * len(dice)
-    for i, (d, ok) in enumerate(zip(dice, available)):
-        if ok and 1 <= d <= 6 and remaining[d - 1] > 0:
-            hold[i] = True
-            remaining[d - 1] -= 1
-    return hold
+    return _hold_for_counts(dice, available, sub)
 
 
 def max_score(dice: Iterable[int]) -> int:

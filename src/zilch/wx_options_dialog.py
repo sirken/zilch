@@ -25,6 +25,27 @@ class OptionsDialog(wx.Dialog):
                                           label="Auto-roll when starting a new game")
         self._auto_roll_new.SetValue(bool(self._settings.get("auto_roll_new_game", True)))
         gameplay_box.Add(self._auto_roll_new, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        self._auto_all_valid = wx.CheckBox(gameplay_box.GetStaticBox(),
+                                           label="Auto-select all dice when all are valid")
+        self._auto_all_valid.SetValue(bool(self._settings.get("auto_select_all_valid", True)))
+        gameplay_box.Add(self._auto_all_valid, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        self._auto_select = wx.CheckBox(gameplay_box.GetStaticBox(),
+                                        label="Auto-select dice when only one option exists")
+        self._auto_select.SetValue(bool(self._settings.get("auto_select_single", True)))
+        gameplay_box.Add(self._auto_select, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        # 1s and 5s: one choice of three.
+        self._ones_fives: dict[str, wx.RadioButton] = {}
+        current = config.ones_fives_mode(self._settings)
+        for n, (mode, label) in enumerate([
+            ("all", "Auto-select all 5s and 1s"),
+            ("single", "Auto-select a single 1 or single 5"),
+            ("none", "Do not auto-select 1s and 5s"),
+        ]):
+            rb = wx.RadioButton(gameplay_box.GetStaticBox(), label=label,
+                                style=wx.RB_GROUP if n == 0 else 0)
+            rb.SetValue(mode == current)
+            self._ones_fives[mode] = rb
+            gameplay_box.Add(rb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
         outer.Add(gameplay_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 10)
 
         rules_box = wx.StaticBoxSizer(wx.VERTICAL, self, "Rules")
@@ -86,6 +107,11 @@ class OptionsDialog(wx.Dialog):
     def _on_save(self, event: wx.CommandEvent) -> None:
         self._settings["auto_roll_after_bank"] = self._auto_roll.GetValue()
         self._settings["auto_roll_new_game"] = self._auto_roll_new.GetValue()
+        self._settings["auto_select_single"] = self._auto_select.GetValue()
+        self._settings["auto_select_all_valid"] = self._auto_all_valid.GetValue()
+        self._settings["auto_select_ones_fives"] = next(
+            mode for mode, rb in self._ones_fives.items() if rb.GetValue()
+        )
         self._settings["single_min_entry"] = self._min_entry.GetValue()
         self._settings["end_mode"] = "points" if self._by_points.GetValue() else "rounds"
         self._settings["rounds"] = self._rounds.GetValue()

@@ -65,6 +65,14 @@ Rules follow <https://officialgamerules.org/game-rules/zilch/>.
    - `Ctrl`+`1`–`6` holds every die showing that number. Press it again to release them.
    - `A` holds every scoring die. Press it again to release them all.
    - You can also click a single die to hold or release it.
+   - If every die you just rolled can be held together (say a 1 and a 5 after setting four dice
+     aside, or a straight), they're all held for you. This takes priority over the options below.
+   - If a roll leaves no real choice, the dice are held for you. That means only one possible
+     selection (a lone 1, three pairs), or three or more of a number that's the only one that can
+     score (three or four 2s). Rolls with more than one scoring number, such as three 2s and a 1,
+     or a pair of 1s or 5s, are left for you to choose. Turn this off in Options.
+   - 1s and 5s can also be held for you after each roll (Options): **all** of them, a **single**
+     one (a 1 if there is one, otherwise a 5), or **none** (the default).
    Dice that can't score are dimmed.
 3. Either **roll** the remaining dice (`Space`), which sets the held dice aside, or **bank** your turn
    total (`Enter`).
@@ -152,6 +160,9 @@ launch. A resumed game never rolls by itself.
 |---|---|
 | Auto-roll the next turn after banking | On |
 | Auto-roll when starting a new game | On |
+| Auto-select all dice when all are valid | On |
+| Auto-select dice when only one option exists | On |
+| 1s and 5s: auto-select all / a single 1 or 5 / none | None |
 | 1,000 points required in one turn to get on the board (single player) | Off |
 | Game ends after a number of rounds **or** at a points target | Rounds |
 | Number of rounds | 10 |

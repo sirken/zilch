@@ -219,6 +219,40 @@ class ZilchGame:
             self.held[i] = n < count
         return True
 
+    def auto_select(
+        self,
+        only_option: bool = True,
+        ones_and_fives: str = "none",
+        all_valid: bool = False,
+    ) -> bool:
+        """After a roll, pre-select dice. Does nothing if the player has
+        already held something.
+
+        ``only_option``: hold the dice when the roll leaves no real choice
+        (see :func:`scoring.only_option_hold`).
+        ``ones_and_fives``: also hold 1s/5s: "all", "single" (one 1, else one
+        5) or "none" (see :func:`scoring.ones_and_fives_hold`).
+        ``all_valid``: if every rolled die can be held together, hold them all
+        (takes priority over the other two).
+        """
+        if self.phase != "rolled" or any(self.held):
+            return False
+        if all_valid:
+            free = [d for d, ok in zip(self.dice, self.available) if ok]
+            if scoring.score_selection(free):
+                self.held = list(self.available)
+                return True
+        hold = [False] * NUM_DICE
+        if only_option:
+            hold = scoring.only_option_hold(self.dice, self.available) or hold
+        if ones_and_fives != "none":
+            extra = scoring.ones_and_fives_hold(self.dice, self.available, ones_and_fives)
+            hold = [a or b for a, b in zip(hold, extra)]
+        if not any(hold):
+            return False
+        self.held = hold
+        return True
+
     def hold_all(self) -> bool:
         """Hold every hold-able die (the best-scoring selection), or, if that
         selection is already held, release everything."""

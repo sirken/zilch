@@ -57,6 +57,110 @@ class ScoringTests(unittest.TestCase):
         )
 
 
+class OnlyOptionTests(unittest.TestCase):
+    def hold(self, dice, locked=None):
+        avail = [not lk for lk in (locked or [False] * len(dice))]
+        return scoring.only_option_hold(dice, avail)
+
+    def test_single_choices(self):
+        self.assertEqual(self.hold([1, 2, 3, 4, 6, 6]), [True] + [False] * 5)     # lone 1
+        self.assertEqual(self.hold([2, 3, 5, 4, 6, 6]), [False, False, True, False, False, False])
+        self.assertEqual(self.hold([2, 3, 2, 4, 2, 6]),                            # three 2s
+                         [True, False, True, False, True, False])
+        self.assertEqual(self.hold([2, 2, 4, 4, 6, 6]), [True] * 6)               # three pairs
+        self.assertEqual(self.hold([1, 2, 3, 4, 5, 6]), None)                     # 1, 5, 1+5, straight
+
+    def test_same_number_selects_all_of_it(self):
+        self.assertEqual(self.hold([2, 2, 2, 2, 3, 4]), [True] * 4 + [False] * 2)  # four 2s
+        self.assertEqual(self.hold([6, 6, 3, 6, 6, 6]), [True, True, False, True, True, True])
+        self.assertEqual(self.hold([1, 3, 1, 1, 6, 2]), [True, False, True, True, False, False])
+
+    def test_pairs_of_ones_or_fives_left_to_player(self):
+        self.assertIsNone(self.hold([1, 1, 2, 3, 4, 6]))
+        self.assertIsNone(self.hold([5, 2, 5, 3, 4, 6]))
+
+    def test_mixed_numbers_left_to_player(self):
+        self.assertIsNone(self.hold([1, 5, 2, 3, 4, 6]))     # 1, 5 or both
+        self.assertIsNone(self.hold([2, 2, 2, 1, 3, 4]))     # three 2s and a 1
+        self.assertIsNone(self.hold([2, 2, 2, 5, 3, 4]))     # three 2s and a 5
+        self.assertIsNone(self.hold([1, 1, 1, 1, 5, 3]))     # four 1s and a 5
+        self.assertIsNone(self.hold([2, 3, 4, 6, 6, 3]))     # zilch: nothing to choose
+
+    def test_only_free_dice_count(self):
+        # The 1 is locked from an earlier roll; the 5 is the only free scorer.
+        self.assertEqual(self.hold([1, 5, 2, 3, 4, 6], [True] + [False] * 5),
+                         [False, True, False, False, False, False])
+
+    def test_game_auto_select(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+        g.dice, g.locked, g.held = [3, 3, 3, 4, 6, 2], [False] * 6, [False] * 6
+        self.assertTrue(g.auto_select())
+        self.assertEqual(g.held, [True, True, True, False, False, False])
+        g.held = [True] + [False] * 5                 # player already chose: leave it
+        self.assertFalse(g.auto_select())
+        g.held = [False] * 6
+        g.dice = [1, 5, 3, 4, 6, 2]
+        self.assertFalse(g.auto_select())
+        self.assertEqual(g.held, [False] * 6)
+
+    def test_ones_and_fives_option(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+        g.locked = [False] * 6
+
+        def run(dice, **kw):
+            g.dice, g.held = dice, [False] * 6
+            g.auto_select(**kw)
+            return [d for d, h in zip(g.dice, g.held) if h]
+
+        self.assertEqual(run([1, 1, 2, 3, 4, 6]), [])                       # none: pair left alone
+        self.assertEqual(run([1, 1, 2, 3, 4, 6], ones_and_fives="all"), [1, 1])
+        self.assertEqual(run([2, 2, 2, 1, 5, 4], ones_and_fives="all"), [1, 5])  # 2s left to player
+        self.assertEqual(run([1, 1, 1, 1, 5, 3], ones_and_fives="all"), [1, 1, 1, 1, 5])
+        self.assertEqual(run([2, 2, 2, 3, 4, 6], ones_and_fives="all"), [2, 2, 2])  # only-option still works
+        self.assertEqual(run([2, 2, 2, 3, 4, 6], only_option=False), [])
+        # single: one 1, else one 5
+        self.assertEqual(run([1, 1, 2, 3, 4, 6], ones_and_fives="single"), [1])
+        self.assertEqual(run([5, 1, 5, 3, 4, 6], ones_and_fives="single"), [1])
+        self.assertEqual(run([5, 2, 5, 3, 4, 6], ones_and_fives="single"), [5])
+        self.assertEqual(run([2, 2, 2, 1, 5, 4], ones_and_fives="single"), [1])
+        g.locked = [True] + [False] * 5                                     # locked 1 not re-held
+        self.assertEqual(run([1, 5, 2, 3, 4, 6], only_option=False, ones_and_fives="all"), [5])
+        self.assertEqual(run([1, 5, 1, 3, 4, 6], only_option=False, ones_and_fives="single"), [1])
+
+    def test_all_valid_option(self):
+        g = ZilchGame(["A"], rounds=1, min_entry=0, rng=random.Random(0))
+        g.roll()
+
+        def run(dice, locked, **kw):
+            g.dice, g.locked, g.held = dice, locked, [False] * 6
+            g.auto_select(**kw)
+            return [d for d, h, lk in zip(g.dice, g.held, g.locked) if h]
+
+        four_set_aside = [True, True, True, True, False, False]
+        # A 1 and a 5 after four dice set aside: both, even with "single".
+        self.assertEqual(run([2, 2, 2, 1, 1, 5], four_set_aside, all_valid=True,
+                             ones_and_fives="single"), [1, 5])
+        self.assertEqual(run([2, 2, 2, 1, 1, 5], four_set_aside, all_valid=False,
+                             ones_and_fives="single"), [1])
+        # Full roll: straight / three pairs / 1-1-1-5-5-5.
+        none_locked = [False] * 6
+        self.assertEqual(run([4, 1, 3, 2, 6, 5], none_locked, all_valid=True), [4, 1, 3, 2, 6, 5])
+        self.assertEqual(run([1, 1, 1, 5, 5, 5], none_locked, all_valid=True), [1, 1, 1, 5, 5, 5])
+        # Not all valid: falls back to the other options.
+        self.assertEqual(run([1, 5, 2, 3, 4, 4], none_locked, all_valid=True,
+                             ones_and_fives="single"), [1])
+        self.assertEqual(g.held, [True] + [False] * 5)
+
+    def test_ones_fives_config(self):
+        from zilch import config
+        self.assertEqual(config.ones_fives_mode(dict(config.DEFAULTS)), "none")
+        self.assertEqual(config.ones_fives_mode({"auto_select_ones_fives": True}), "all")
+        self.assertEqual(config.ones_fives_mode({"auto_select_ones_fives": False}), "none")
+        self.assertEqual(config.ones_fives_mode({"auto_select_ones_fives": "single"}), "single")
+
+
 class GameTests(unittest.TestCase):
     def test_entry_threshold_blocks_bank(self):
         g = ZilchGame(["A"], rounds=1, min_entry=1000, rng=random.Random(0))
