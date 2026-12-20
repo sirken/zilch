@@ -2,8 +2,8 @@
 # Build Zilch with PyInstaller and package it as AppImages.
 #
 # Usage: ./build.sh [qt|wx|all]
-#   qt    Qt6 (PySide6) build -> dist/Zilch-<ver>-x86_64.AppImage
-#   wx    wxPython build      -> dist/Zilch-wx-<ver>-x86_64.AppImage
+#   qt    Qt6 (PySide6) build -> dist/zilch-<ver>-x86_64.AppImage
+#   wx    wxPython build      -> dist/zilch-wx-<ver>-x86_64.AppImage
 #   all   both (default)
 #
 # appimagetool and the AppImage runtime are downloaded into ./tools/ on first use.
@@ -67,13 +67,13 @@ APPRUN
 build_qt() {
     echo "==> Building Qt (PySide6) bundle..."
     uv run --extra qt pyinstaller zilch-qt.spec --clean --noconfirm
-    make_appimage zilch-qt zilch zilch.desktop "Zilch-$version-$arch.AppImage"
+    make_appimage zilch-qt zilch zilch.desktop "zilch-$version-$arch.AppImage"
 }
 
 build_wx() {
     echo "==> Building wxPython bundle..."
     uv run --extra wx pyinstaller zilch-wx.spec --clean --noconfirm
-    make_appimage zilch-wx zilch-wx zilch-wx.desktop "Zilch-wx-$version-$arch.AppImage"
+    make_appimage zilch-wx zilch-wx zilch-wx.desktop "zilch-wx-$version-$arch.AppImage"
 }
 
 case "$target" in
