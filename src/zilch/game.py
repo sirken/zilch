@@ -37,6 +37,16 @@ class Player:
     zilches: int = 0
     best_turn: int = 0
     turns: list[int] = field(default_factory=list)  # banked points per turn (0 = zilch)
+    # Extra per-game stats for the end-of-game summary (defaults: older saves load).
+    rolls: int = 0
+    hot_dice: int = 0            # total times all six dice scored
+    most_hot_dice: int = 0       # most hot dice in a single turn
+    zilch_streak: int = 0        # longest run of zilches in a row
+    points_lost: int = 0         # turn points lost to zilches
+    biggest_loss: int = 0        # most turn points lost to one zilch
+    rounds_leading: int = 0      # multiplayer: rounds ended in the lead (ties count)
+    rounds_last: int = 0         # multiplayer: rounds ended in last place (ties count)
+    biggest_lead: int = 0        # multiplayer: biggest margin over second place
 
 
 class ZilchGame:
@@ -169,6 +179,12 @@ class ZilchGame:
 
     def standings(self) -> list[Player]:
         return sorted(self.players, key=lambda p: p.score, reverse=True)
+
+    def skunked(self) -> list[Player]:
+        """Multiplayer players who finished the game with zero points."""
+        if not self.is_over or len(self.players) < 2:
+            return []
+        return [p for p in self.players if p.score == 0]
 
     def winners(self) -> list[Player]:
         top = max(p.score for p in self.players)
@@ -304,12 +320,15 @@ class ZilchGame:
             if all(self.locked):
                 self.hot_dice = True
                 self.turn_hot_dice += 1
+                self.player.hot_dice += 1
+                self.player.most_hot_dice = max(self.player.most_hot_dice, self.turn_hot_dice)
                 self.locked = [False] * NUM_DICE
                 self.message = "Hot dice! Rolling all six again."
                 self.events.append({"type": "hot_dice", "player": self.current,
                                     "count": self.turn_hot_dice,
                                     "turn_total": self.turn_total})
 
+        self.player.rolls += 1
         rolled = [i for i in range(NUM_DICE) if not self.locked[i]]
         for i in rolled:
             self.dice[i] = self.rng.randint(1, 6)
@@ -330,6 +349,10 @@ class ZilchGame:
                 if pts:
                     break
                 streak += 1
+            p = self.player
+            p.zilch_streak = max(p.zilch_streak, streak)
+            p.points_lost += self.lost_total
+            p.biggest_loss = max(p.biggest_loss, self.lost_total)
             self.events.append({"type": "zilch", "player": self.current,
                                 "lost": self.lost_total, "hot_dice": self.turn_hot_dice,
                                 "streak": streak})
@@ -433,6 +456,24 @@ class ZilchGame:
         self.locked = [lk or h for lk, h in zip(self.locked, self.held)]
         self.held = [False] * NUM_DICE
 
+    def _tally_round(self) -> None:
+        """Multiplayer: note who ended the round in the lead and in last place."""
+        if len(self.players) < 2:
+            return
+        scores = [p.score for p in self.players]
+        top, bottom = max(scores), min(scores)
+        if top == bottom:
+            return  # all level: nobody leads or trails
+        for p in self.players:
+            if p.score == top:
+                p.rounds_leading += 1
+            if p.score == bottom:
+                p.rounds_last += 1
+        leaders = [p for p in self.players if p.score == top]
+        if len(leaders) == 1:
+            second = max(s for s in scores if s != top)
+            leaders[0].biggest_lead = max(leaders[0].biggest_lead, top - second)
+
     def _next_turn(self) -> None:
         self._reset_dice()
         self.turn_total = 0
@@ -444,6 +485,8 @@ class ZilchGame:
             over = self.final_trigger is not None and nxt == self.final_trigger
         else:
             over = nxt == 0 and self.round >= self.rounds
+        if nxt == 0 or over:
+            self._tally_round()
         if over:
             self.phase = "over"
             return

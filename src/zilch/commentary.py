@@ -273,6 +273,11 @@ PHRASES: dict[str, list[str]] = {
         "It's a tie! {names} share the win at {score}.",
         "Dead heat! {names} tie at {score}.",
     ],
+    "skunked": [
+        "🦨 {names} got skunked!",
+        "🦨 Skunked! {names} finished with zero points.",
+        "🦨 {names} never got off the ground: skunked!",
+    ],
     "high_score": [
         "🏆 {name} sets a new high score for a {goal}!",
         "🏆 New record! {name}'s {score} is the best {goal} ever!",
@@ -403,6 +408,9 @@ class Commentator:
                 cat = ("over_close" if margin < 500 else
                        "over_blowout" if margin >= 3000 else "over_win")
                 self.say(cat, GOOD, name=w.name, score=w.score, margin=margin)
+            skunked = g.skunked()
+            if skunked:
+                self.say("skunked", BAD, names=join_names([p.name for p in skunked]))
         self._game_records(g)
 
     # -- event handlers -------------------------------------------------------------

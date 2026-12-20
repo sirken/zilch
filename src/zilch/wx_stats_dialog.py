@@ -73,7 +73,7 @@ class _SortableList(wx.ListCtrl):
 
 class StatsDialog(wx.Dialog):
     def __init__(self, parent: wx.Window, default_type: db.GameType | None = None):
-        super().__init__(parent, title="Stats", size=(940, 860),
+        super().__init__(parent, title="Stats", size=(1010, 860),
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self._default_type = default_type
         self._types: list[db.GameType] = []
@@ -140,7 +140,7 @@ class StatsDialog(wx.Dialog):
         outer.Add(btn_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
         self.SetSizer(outer)
         self.SetMinSize(self.FromDIP(wx.Size(760, 700)))
-        self.SetSize(self.FromDIP(wx.Size(940, 860)))
+        self.SetSize(self.FromDIP(wx.Size(1010, 860)))
         self.SetEscapeId(wx.ID_CLOSE)
 
         self.type_choice.Bind(wx.EVT_CHOICE, lambda e: self._load_leaderboard())

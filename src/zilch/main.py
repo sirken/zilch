@@ -20,6 +20,7 @@ from .options_dialog import OptionsDialog
 from .players_dialog import PlayersDialog
 from .scoring import COMBOS, NUM_DICE
 from .stats_dialog import StatsDialog
+from .summary_dialog import NEW_GAME, SummaryDialog
 from .widgets import CommentaryBox, ComboCell, DieWidget, PlayerCard, ScoreChart
 
 DEFAULT_SOLO_NAME = "Player"
@@ -436,8 +437,9 @@ class ZilchWindow(QMainWindow):
         self._recorded = True
         self._refresh()
 
-        if len(g.players) > 1:
-            QMessageBox.information(self, "Game Over", presenter.standings_text(g))
+        dlg = SummaryDialog(presenter.summary_table(g, self._high_scorers), self)
+        if dlg.exec() == NEW_GAME and self.game is g:
+            self._restart_same()
 
     # -- dialogs ----------------------------------------------------------------------------
     def _show_options(self) -> None:

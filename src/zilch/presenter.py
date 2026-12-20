@@ -183,7 +183,105 @@ def hint(g: ZilchGame) -> tuple[str, str]:
     return f"Total if banked: {g.player.score:,} → {g.player.score + pending:,}", TOTAL_FG
 
 
-def standings_text(g: ZilchGame) -> str:
-    return "Final standings:\n\n" + "\n".join(
-        f"{i + 1}. {p.name} — {p.score:,}" for i, p in enumerate(g.standings())
-    )
+# -- end-of-game summary ------------------------------------------------------------
+
+@dataclass
+class SummaryRow:
+    label: str
+    cells: list[str]     # one per column
+    best: set[int]       # columns to highlight (multiplayer only)
+
+
+@dataclass
+class SummaryTable:
+    heading: str
+    columns: list[str]   # player names, in finishing order
+    rows: list[SummaryRow]
+
+
+def _place_text(place: int) -> str:
+    return {1: "1st", 2: "2nd", 3: "3rd"}.get(place, f"{place}th")
+
+
+# (label, value(game, player), which is better: "high", "low" or None, multiplayer only)
+# A value of None shows as a dash and is never highlighted.
+_SUMMARY_ROWS = [
+    ("Place", lambda g, p: 1 + sum(q.score > p.score for q in g.players), "low", True),
+    ("Score", lambda g, p: p.score, "high", False),
+    ("Best Turn", lambda g, p: p.best_turn if any(p.turns) else None, "high", False),
+    ("Worst Turn", lambda g, p: min((t for t in p.turns if t), default=None), "high", False),
+    ("Average Turn", lambda g, p: round(p.score / len(p.turns)) if p.turns else None,
+     "high", False),
+    ("Turns Banked", lambda g, p: (sum(1 for t in p.turns if t), len(p.turns)), "high", False),
+    ("Total Zilches", lambda g, p: p.zilches, "low", False),
+    ("Zilches in a Row", lambda g, p: p.zilch_streak, "low", False),
+    ("Biggest Zilch Loss", lambda g, p: p.biggest_loss, "low", False),
+    ("Points Lost to Zilches", lambda g, p: p.points_lost, "low", False),
+    ("Total Hot Dice", lambda g, p: p.hot_dice, "high", False),
+    ("Most Hot Dice in One Turn", lambda g, p: p.most_hot_dice, "high", False),
+    ("Rolls", lambda g, p: p.rolls, None, False),
+    ("Rounds in the Lead", lambda g, p: p.rounds_leading, "high", True),
+    ("Rounds in Last Place", lambda g, p: p.rounds_last, "low", True),
+    ("Biggest Lead", lambda g, p: p.biggest_lead, "high", True),
+    ("Skunked", lambda g, p: p in g.skunked(), None, True),
+]
+
+
+def _summary_cell(label: str, value) -> str:
+    if value is None:
+        return "–"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if label == "Place":
+        return _place_text(value)
+    if label == "Turns Banked":
+        return f"{value[0]} of {value[1]}"
+    return f"{value:,}"
+
+
+def _sort_key(value):
+    """Comparable form of a value (Turns Banked compares the banked share)."""
+    if isinstance(value, tuple):
+        banked, total = value
+        return banked / total if total else 0
+    return value
+
+
+def summary_heading(g: ZilchGame, high_scorers: set[int] = frozenset()) -> str:
+    if len(g.players) == 1:
+        text = f"Final score: {g.player.score:,}"
+    else:
+        w = g.winners()
+        if len(w) > 1:
+            text = f"Tie between {', '.join(p.name for p in w)} at {w[0].score:,}"
+        else:
+            text = f"{w[0].name} wins with {w[0].score:,}!"
+    if high_scorers:
+        names = " & ".join(g.players[i].name for i in sorted(high_scorers))
+        text += f"   {HIGH_SCORE_TEXT}" if len(g.players) == 1 else f"   🎉 New high score: {names}"
+    skunked = g.skunked()
+    if skunked:
+        names = " & ".join(p.name for p in skunked)
+        text += f"\n🦨 {names} {'was' if len(skunked) == 1 else 'were'} skunked!"
+    return text
+
+
+def summary_table(g: ZilchGame, high_scorers: set[int] = frozenset()) -> SummaryTable:
+    """Per-player stats for the game just played: players are columns, in
+    finishing order. In multiplayer the best value in each row is marked
+    (all tied: none)."""
+    multi = len(g.players) > 1
+    players = g.standings() if multi else list(g.players)
+    rows = []
+    for label, value_of, better, multi_only in _SUMMARY_ROWS:
+        if multi_only and not multi:
+            continue
+        values = [value_of(g, p) for p in players]
+        best: set[int] = set()
+        keys = [_sort_key(v) for v in values if v is not None]
+        if multi and better and keys and len(set(keys)) > 1:
+            target = max(keys) if better == "high" else min(keys)
+            best = {i for i, v in enumerate(values)
+                    if v is not None and _sort_key(v) == target}
+        rows.append(SummaryRow(label, [_summary_cell(label, v) for v in values], best))
+    return SummaryTable(summary_heading(g, high_scorers), [p.name for p in players], rows)

@@ -66,3 +66,7 @@ def commentary_color(kind: str, age: int, total: int) -> tuple[int, int, int]:
     f = [int(fg[i:i + 2], 16) for i in (1, 3, 5)]
     b = [int(bg[i:i + 2], 16) for i in (1, 3, 5)]
     return tuple(round(b[i] + (f[i] - b[i]) * alpha) for i in range(3))
+
+# End-of-game summary: the best value in each row (multiplayer).
+SUMMARY_BEST_BG = "#c8e6c9"
+SUMMARY_BEST_FG = "#1b5e20"

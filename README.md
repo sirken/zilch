@@ -1,8 +1,6 @@
 # Zilch
 
 The classic push-your-luck dice game, written in Python with SQLite stats.
-It's a sibling of [Loaded Dice](https://github.com/sirken/loaded-dice) with the same look and
-keyboard-first controls.
 
 Two interchangeable frontends share the same game logic:
 
@@ -33,7 +31,7 @@ uv run zilch-wx           # wxPython UI
 ## Build (AppImage)
 
 ```bash
-./build.sh                # both  -> dist/Zilch-0.3.0-x86_64.AppImage, dist/Zilch-wx-0.3.0-x86_64.AppImage
+./build.sh                # both  -> dist/Zilch-0.4.0-x86_64.AppImage, dist/Zilch-wx-0.4.0-x86_64.AppImage
 ./build.sh qt             # Qt only
 ./build.sh wx             # wx only
 ```
@@ -138,10 +136,28 @@ newest at the bottom, with older lines fading out. Phrases are picked at random 
 - **Records**: the best turn ever, a Top 5 turn, a personal best turn, the biggest turn of the game
 - **Single-player pace**: moving ahead of or behind your high-score game
 - **The final round**, someone reaching the points target, and the result
+- **Skunks** (multiplayer): anyone who finishes with zero points
 - **High scores** at the end: a new #1, a Top 5 score, or a personal best for that game type
 
 Records only count finished games. The commentary is saved with the game and comes back when you
 resume.
+
+## Game Summary
+
+When a game ends, a summary table shows each player's stats for that game, with players as
+columns in finishing order:
+
+- Score, best turn, worst turn (lowest banked), average turn, and turns banked (e.g. "7 of 10")
+- Total zilches, most zilches in a row, the biggest zilch loss, and points lost to zilches
+- Total hot dice, the most hot dice in one turn, and rolls
+- Multiplayer also shows place, rounds in the lead, rounds in last place, and the biggest lead.
+  These are counted at the end of each round. Ties count for both lead and last place, and
+  rounds where everyone is level count for neither.
+- Multiplayer also shows who was **skunked**: anyone who finished the game with zero points.
+  Single-player games can't be skunked.
+
+In multiplayer, the best value in each row is highlighted. **New Game** starts another game with
+the same players; **Close** (or `Enter`/`Esc`) leaves the finished game on screen.
 
 Beat the previous best for a game type and you get a 🎉 **New high score!** message. That means
 the highest score for rounds games, or the fewest rounds for points games.
@@ -203,8 +219,9 @@ launch. A resumed game never rolls by itself.
 Scores are only comparable between games of the same kind, so the leaderboard is per game type.
 
 - **Overall stats**, one row per player: games played, won, win % (of multiplayer games),
-  abandoned, high score, best turn, average score, total points, zilches, and last played.
-  Abandoned games count toward games played, abandoned, and zilches only.
+  abandoned, high score, best turn, average score, total points, zilches, times skunked, and
+  last played. Abandoned games count toward games played, abandoned, and zilches only; skunks
+  only count finished multiplayer games.
 - **Top 5 for [game type]**: pick any type you've played, such as "10 rounds" or "First to 10,000".
   It defaults to your current settings.
   - Rounds games rank by **highest score**.
@@ -233,9 +250,10 @@ src/zilch/
   texts.py           Help / rules text
   widgets_common.py  Die pip layout + colours
 
-  main.py, widgets.py, options_dialog.py, players_dialog.py, stats_dialog.py     Qt
+  main.py, widgets.py, options_dialog.py, players_dialog.py, stats_dialog.py,
+  summary_dialog.py                                                             Qt
   wx_main.py, wx_widgets.py, wx_options_dialog.py, wx_players_dialog.py,
-  wx_stats_dialog.py                                                            wxPython
+  wx_stats_dialog.py, wx_summary_dialog.py                                      wxPython
 
 tests/test_rules.py   python -m unittest discover -s tests
 build.sh              PyInstaller + AppImage

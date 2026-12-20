@@ -388,6 +388,16 @@ class DbTests(unittest.TestCase):
                              (5500, 11000, 1))
             self.assertEqual((bob["played"], bob["won"], bob["win_pct"], bob["zilches"]),
                              (2, 0, 0, 2))
+            self.assertEqual(bob["skunked"], 0)       # 0 in an abandoned game doesn't count
+            # A finished multiplayer game on zero points is a skunk; solo never is.
+            db.record_game("Multi", 10, 0, [
+                {"name": "Ann", "score": 2000, "result": "Won"},
+                {"name": "Bob", "score": 0, "result": "2nd"},
+            ], db_path=path)
+            db.record_game("Single", 10, 0, [{"name": "Bob", "score": 0, "result": "Solo"}],
+                           db_path=path)
+            stats = {r["name"].lower(): r for r in db.player_stats(db_path=path)}
+            self.assertEqual((stats["ann"]["skunked"], stats["bob"]["skunked"]), (0, 1))
             self.assertEqual(db.cell_text("win_pct", 50), "50%")
             self.assertEqual(db.cell_text("high_score", db.NO_VALUE), "–")
             self.assertEqual(db.cell_text("total_points", 11000), "11,000")
@@ -553,6 +563,93 @@ class HighScoreTests(unittest.TestCase):
         g.phase = "over"
         self.assertEqual(presenter.player_view(g, g.player, {0})[0], presenter.HIGH_SCORE_TEXT)
         self.assertEqual(presenter.hint(g)[0], "Press Space for a new game.")
+
+
+class SummaryTests(unittest.TestCase):
+    def test_engine_counts(self):
+        g = ZilchGame(["A"], rounds=5, min_entry=0, rng=random.Random(0))
+        g.roll()
+        g.phase, g.dice = "rolled", [1, 1, 1, 1, 1, 1]
+        g.locked, g.held = [False] * 6, [True] * 6
+        g.rng = random.Random(3)
+        g.roll()                                  # hot dice
+        p = g.player
+        self.assertEqual((p.rolls, p.hot_dice, p.most_hot_dice), (2, 1, 1))
+        # Two zilches in a row: the first loses nothing, the second loses 700.
+        no_score = [2, 3, 4, 6, 2, 3]
+        for lost in (0, 700):
+            g.phase, g.turn_total = "ready", lost
+            g._reset_dice()
+            g.rng.randint = lambda a, b, it=iter(no_score): next(it)
+            g.roll()
+            self.assertEqual(g.phase, "zilch")
+            g.end_zilch_turn()
+        self.assertEqual((p.zilch_streak, p.biggest_loss, p.points_lost), (2, 700, 700))
+
+    def test_round_tally(self):
+        g = ZilchGame(["A", "B", "C"], rounds=3, min_entry=0)
+        g.players[0].score, g.players[1].score = 500, 500
+        g._tally_round()                         # A & B tie for the lead; C last
+        g.players[1].score = 900
+        g._tally_round()                         # B leads by 400; C last
+        for p in g.players:
+            p.score = 1000
+        g._tally_round()                         # all level: nothing counted
+        a, b, c = g.players
+        self.assertEqual((a.rounds_leading, b.rounds_leading, c.rounds_leading), (1, 2, 0))
+        self.assertEqual((a.rounds_last, b.rounds_last, c.rounds_last), (0, 0, 2))
+        self.assertEqual((a.biggest_lead, b.biggest_lead), (0, 400))
+
+    def test_summary_table(self):
+        from zilch import presenter
+        g = ZilchGame(["Ann", "Bob"], rounds=2, min_entry=0)
+        ann, bob = g.players
+        ann.turns, ann.score, ann.best_turn, ann.zilches = [0, 1500], 1500, 1500, 1
+        bob.turns, bob.score, bob.best_turn = [300, 400], 700, 400
+        ann.rolls, bob.rolls = 9, 4
+        g.phase = "over"
+        t = presenter.summary_table(g)
+        self.assertEqual(t.columns, ["Ann", "Bob"])
+        self.assertIn("Ann wins with 1,500", t.heading)
+        rows = {r.label: r for r in t.rows}
+        self.assertEqual(rows["Place"].cells, ["1st", "2nd"])
+        self.assertEqual(rows["Worst Turn"].cells, ["1,500", "300"])
+        self.assertEqual(rows["Average Turn"].cells, ["750", "350"])
+        self.assertEqual(rows["Turns Banked"].cells, ["1 of 2", "2 of 2"])
+        self.assertEqual(rows["Turns Banked"].best, {1})
+        self.assertEqual(rows["Total Zilches"].best, {1})   # fewer is better
+        self.assertEqual(rows["Score"].best, {0})
+        self.assertEqual(rows["Rolls"].best, set())        # never highlighted
+        self.assertEqual(rows["Total Hot Dice"].best, set())  # all equal
+        self.assertEqual(rows["Skunked"].cells, ["No", "No"])
+        self.assertNotIn("skunked", t.heading)
+        bob.score, bob.turns = 0, [0, 0]
+        t = presenter.summary_table(g)
+        self.assertEqual({r.label: r for r in t.rows}["Skunked"].cells, ["No", "Yes"])
+        self.assertIn("🦨 Bob was skunked!", t.heading)
+        from zilch.commentary import Commentator
+        com = Commentator(rng=random.Random(0))
+        com.game_over(g)
+        self.assertIn("Bob", com.lines[-1].text)
+        self.assertIn("🦨", com.lines[-1].text)
+        solo = ZilchGame(["Ann"], rounds=1, min_entry=0)
+        solo.phase = "over"
+        self.assertEqual(solo.skunked(), [])
+        labels = [r.label for r in presenter.summary_table(solo).rows]
+        self.assertNotIn("Place", labels)
+        self.assertNotIn("Rounds in the Lead", labels)
+        self.assertNotIn("Skunked", labels)
+        self.assertEqual(presenter.summary_table(solo).rows[2].cells, ["–"])  # best turn
+
+    def test_old_save_loads(self):
+        g = ZilchGame(["A", "B"], rounds=3, min_entry=0)
+        data = g.to_dict()
+        for p in data["players"]:               # a save from before these stats
+            for k in ("rolls", "hot_dice", "most_hot_dice", "zilch_streak", "points_lost",
+                      "biggest_loss", "rounds_leading", "rounds_last", "biggest_lead"):
+                del p[k]
+        g2 = ZilchGame.from_dict(data)
+        self.assertEqual(g2.players[0].rolls, 0)
 
 
 class CommentaryTests(unittest.TestCase):

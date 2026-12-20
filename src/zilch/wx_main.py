@@ -19,6 +19,7 @@ from .scoring import COMBOS, NUM_DICE
 from .wx_options_dialog import OptionsDialog
 from .wx_players_dialog import PlayersDialog
 from .wx_stats_dialog import StatsDialog
+from .wx_summary_dialog import NEW_GAME, SummaryDialog
 from .wx_widgets import (
     ColorButton, ComboCell, CommentaryBox, DieWidget, PlayerCard, ScoreChart,
 )
@@ -453,9 +454,11 @@ class ZilchFrame(wx.Frame):
         db.record_game(**g.record_info())
         self._recorded = True
         self._refresh()
-        if len(g.players) > 1:
-            wx.MessageBox(presenter.standings_text(g), "Game Over",
-                          wx.OK | wx.ICON_INFORMATION, self)
+        dlg = SummaryDialog(self, presenter.summary_table(g, self._high_scorers))
+        result = dlg.ShowModal()
+        dlg.Destroy()
+        if result == NEW_GAME and self.game is g:
+            self._restart_same()
 
     # -- dialogs ------------------------------------------------------------------------------------
     def _show_options(self) -> None:

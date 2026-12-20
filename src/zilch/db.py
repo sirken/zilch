@@ -52,6 +52,7 @@ PLAYER_COLUMNS: list[tuple[str, str, bool]] = [
     ("avg_score", "Average", True),
     ("total_points", "Total", True),
     ("zilches", "Zilches", True),
+    ("skunked", "Skunked", True),
     ("last_played", "Last Played", False),
 ]
 NO_VALUE = -1  # numeric stat that doesn't apply (shown as a dash, sorts lowest)
@@ -358,7 +359,8 @@ def player_stats(db_path: Path | None = None) -> list[dict]:
 
     Played and Zilches count every game; Abandoned counts games quit early.
     Scores, best turn and wins only count finished games; Win % is over
-    finished multiplayer games (NO_VALUE if the player has none).
+    finished multiplayer games (NO_VALUE if the player has none). Skunked
+    counts finished multiplayer games the player ended with zero points.
     """
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -374,6 +376,8 @@ def player_stats(db_path: Path | None = None) -> list[dict]:
                    SUM(CASE WHEN g.status = 'finished' THEN r.score ELSE 0 END)
                        AS total_points,
                    SUM(r.zilches) AS zilches,
+                   SUM(g.status = 'finished' AND g.num_players > 1 AND r.score = 0)
+                       AS skunked,
                    MAX(g.played_at) AS last_played
             FROM results r JOIN games g ON g.id = r.game_id
             GROUP BY r.name COLLATE NOCASE

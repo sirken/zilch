@@ -60,7 +60,7 @@ class StatsDialog(QDialog):
     def __init__(self, default_type: db.GameType | None = None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Stats")
-        self.resize(940, 860)
+        self.resize(1010, 860)
         self._default_type = default_type
         layout = QVBoxLayout(self)
 
